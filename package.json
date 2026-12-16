@@ -1,6 +1,6 @@
 {
   "name": "sdd-starter",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "Reusable Spec-Driven Development kit (sdd-kit) plugin for Antigravity with Gherkin BDD adapters and agent expense reporting.",
@@ -14,6 +14,8 @@
     "sdd:verify": "node .sdd/core/scripts/sdd.mjs verify",
     "sdd:coverage": "node .sdd/core/scripts/sdd.mjs coverage",
     "sdd:dashboard": "node .sdd/core/scripts/sdd.mjs dashboard",
+    "sdd:change": "node .sdd/core/scripts/sdd.mjs change",
+    "sdd:context": "node .sdd/core/scripts/sdd.mjs context",
     "sdd:ci": "node .sdd/core/scripts/ci-check.mjs",
     "sdd:report": "node .sdd/core/scripts/expense-tracker.mjs"
   }

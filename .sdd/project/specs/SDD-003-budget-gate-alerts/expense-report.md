@@ -1,7 +1,7 @@
 # Agent Execution Expense Report: SDD-003 (budget-gate-alerts)
 
-- **Generated**: 2026-12-16T20:00:28.818Z
-- **Status**: `GHERKIN`
+- **Generated**: 2026-12-16T20:58:07.233Z
+- **Status**: `SCENARIOS`
 - **Budget**: $0.2940 / $3.00 (9.8% — `within_budget`)
 - **Cache Hit Rate**: 72.2%
 - **Rework / Retry Overhead**: $0.0000 (0.0% across 0 retry invocations)
@@ -28,7 +28,7 @@
 | Phase | Invocations | Tool Calls | Failed Tools | Uncached Input | Cache Read | Output | Duration (s) | Cost (USD) | Share |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `SPEC` | 1 | 1 | 0 | 30,000 | 60,000 | 3,000 | 0 | $0.1350 | 45.9% |
-| `GHERKIN` | 2 | 2 | 0 | 45,000 | 135,000 | 8,000 | 40 | $0.1590 | 54.1% |
+| `SCENARIOS` | 2 | 2 | 0 | 45,000 | 135,000 | 8,000 | 40 | $0.1590 | 54.1% |
 
 ## Breakdown by Model
 

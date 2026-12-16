@@ -3,10 +3,10 @@
   "specId": "SDD-002",
   "featureSlug": "multi-stack-adapters",
   "phase": "DONE",
-  "verifiedAt": "2026-12-16T20:00:28.693Z",
+  "verifiedAt": "2026-12-16T20:58:07.110Z",
   "git": {
-    "commit": "4a2d3e226d564b6d99ae5ff086afb68e3ba6368e",
-    "shortCommit": "4a2d3e2",
+    "commit": "b7fac9a42ad4cba518b043388c918ade5273e7d9",
+    "shortCommit": "b7fac9a",
     "branch": "main",
     "dirty": true
   },
@@ -38,7 +38,7 @@
       "command": "node .sdd/core/installer/verify-hooks.mjs",
       "status": "passed",
       "exitCode": 0,
-      "durationMs": 1729
+      "durationMs": 2284
     }
   ],
   "expense": {

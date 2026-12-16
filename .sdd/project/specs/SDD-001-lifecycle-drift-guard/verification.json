@@ -3,17 +3,17 @@
   "specId": "SDD-001",
   "featureSlug": "lifecycle-drift-guard",
   "phase": "DONE",
-  "verifiedAt": "2026-12-16T20:00:26.480Z",
+  "verifiedAt": "2026-12-16T20:58:04.376Z",
   "git": {
-    "commit": "4a2d3e226d564b6d99ae5ff086afb68e3ba6368e",
-    "shortCommit": "4a2d3e2",
+    "commit": "b7fac9a42ad4cba518b043388c918ade5273e7d9",
+    "shortCommit": "b7fac9a",
     "branch": "main",
     "dirty": true
   },
   "spec": {
     "approved": true,
-    "approvedHash": "d98d8d8e03de0a69c4eb771fed290e2c1f29a4f7b2fd3fe641b4d9292a989d5a",
-    "currentHash": "d98d8d8e03de0a69c4eb771fed290e2c1f29a4f7b2fd3fe641b4d9292a989d5a",
+    "approvedHash": "bf320595078ead6f23e7690a17b42f5afb7d177dd8438c1b8913322a912d6ce1",
+    "currentHash": "bf320595078ead6f23e7690a17b42f5afb7d177dd8438c1b8913322a912d6ce1",
     "drifted": false
   },
   "scenarios": {
@@ -39,7 +39,7 @@
       "command": "node .sdd/core/installer/verify-hooks.mjs",
       "status": "passed",
       "exitCode": 0,
-      "durationMs": 1640
+      "durationMs": 2216
     }
   ],
   "expense": {

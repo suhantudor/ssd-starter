@@ -1,7 +1,7 @@
 # SDD Dashboard — sdd-starter
 
-- **Generated**: 2026-12-16T20:00:28.866Z
-- **Specs**: 3 total (2 approved, 0 drifted; DONE: 2, GHERKIN: 1)
+- **Generated**: 2026-12-16T20:58:07.280Z
+- **Specs**: 3 total (2 approved, 0 drifted; DONE: 2, SCENARIOS: 1)
 
 ## Executive Summary
 
@@ -22,7 +22,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SDD-001` (lifecycle-drift-guard) | `DONE` | Yes | Clean | 7/7 | @auth, @conflict, @not-found, @validation | `verified` | $0.8832 / $5.00 | $0.0314 |
 | `SDD-002` (multi-stack-adapters) | `DONE` | Yes | Clean | 6/6 | @conflict, @not-found, @validation | `verified` | $1.0959 / $4.00 | $0.5000 |
-| `SDD-003` (budget-gate-alerts) | `GHERKIN` | No | Clean | 4 def | @auth, @validation | `unverified` | $0.2940 / $3.00 | $0.0000 |
+| `SDD-003` (budget-gate-alerts) | `SCENARIOS` | No | Clean | 4 def | @auth, @validation | `unverified` | $0.2940 / $3.00 | $0.0000 |
 
 ## Surface Coverage
 

@@ -59,26 +59,30 @@ function main() {
   const protectedPaths = Array.isArray(projectConfig.guard?.protectedPaths)
     ? projectConfig.guard.protectedPaths
     : ["src/"];
-  const mode = projectConfig.guard?.mode === "strict" ? "strict" : "advisory";
+  const strictPaths = Array.isArray(projectConfig.guard?.strictPaths) ? projectConfig.guard.strictPaths : [];
+  const baseMode = projectConfig.guard?.mode === "strict" ? "strict" : "advisory";
 
   const targetRaw = extractTargetPath(input.toolCall);
   const relPath = normalizeRelativePath(workspaceDir, targetRaw);
 
-  if (matchesProtectedPath(relPath, protectedPaths)) {
+  if (matchesProtectedPath(relPath, protectedPaths) || matchesProtectedPath(relPath, strictPaths)) {
+    const isStrictPath = matchesProtectedPath(relPath, strictPaths);
+    const mode = baseMode === "strict" || isStrictPath ? "strict" : "advisory";
     const activeSpec = findActiveSpec(workspaceDir, projectConfig);
     const needsApproval =
       !activeSpec ||
-      (["SPEC", "GHERKIN"].includes(String(activeSpec.state?.phase || "")) && activeSpec.state?.approved !== true);
+      (["SPEC", "SCENARIOS"].includes(String(activeSpec.state?.phase || "")) && activeSpec.state?.approved !== true);
 
     if (needsApproval) {
       if (mode === "strict") {
         const currentLabel = activeSpec
           ? `${activeSpec.state?.specId || "ACTIVE"} (${activeSpec.state?.phase || "UNKNOWN"})`
           : "no active spec";
+        const sourceNote = isStrictPath && baseMode !== "strict" ? " via guard.strictPaths" : "";
         process.stdout.write(
           `${JSON.stringify({
             decision: "deny",
-            reason: `SDD Kit strict guard blocked edit to "${relPath}" (${currentLabel}). Approve .sdd/project/specs/<ID>-<slug>/spec.md and scenarios/*.feature first.`,
+            reason: `SDD Kit strict guard${sourceNote} blocked edit to "${relPath}" (${currentLabel}). Approve .sdd/project/specs/<ID>-<slug>/spec.md and scenarios/*.feature first.`,
           })}\n`,
         );
         return;

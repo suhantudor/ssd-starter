@@ -1,6 +1,6 @@
 # Spec `<ID>`: `<Feature Title>`
 
-- **Status**: `SPEC` | `GHERKIN` | `RED` | `IMPLEMENT` | `VERIFY` | `DONE`
+- **Status**: `SPEC` | `SCENARIOS` | `TESTS` | `BUILD` | `VERIFY` | `DONE`
 - **Owner**: `<Author / Agent>`
 - **Target Budget**: `\$5.00` (from `.sdd/project/config.json`)
 
@@ -42,9 +42,16 @@ Describe the problem being solved.
 ## 5. Architecture & Implementation Plan
 
 List files/layers to create or modify according to `.sdd/project/config.json` `conventions`.
+- **Unit / Integration Tests**: Cover pure service, validation, mapper, and error-mapping logic with fast unit tests alongside BDD scenarios.
 
 ## 6. Gherkin Scenario Traceability
+
+Specs default to `api.feature` / `ui.feature` and add `flows.feature`, `webhooks.feature`, `security.feature`, `integrations.feature`, `cli.feature`, `a11y.feature`, or `seo.feature` only when that surface applies.
 
 | Scenario File | Scenario Title | Tags |
 | :--- | :--- | :--- |
 | `scenarios/api.feature` | ... | `@web @api @happy-path @spec:<ID>` |
+
+## 7. Open Questions & Clarifications
+
+None. *(While drafting, mark open questions with `` `[NEEDS CLARIFICATION: <question>]` `` — `sdd approve` blocks until every marker is resolved.)*

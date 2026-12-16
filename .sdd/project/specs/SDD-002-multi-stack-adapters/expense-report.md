@@ -1,6 +1,6 @@
 # Agent Execution Expense Report: SDD-002 (multi-stack-adapters)
 
-- **Generated**: 2026-12-16T20:00:26.872Z
+- **Generated**: 2026-12-16T20:58:04.745Z
 - **Status**: `DONE`
 - **Budget**: $1.0959 / $4.00 (27.4% — `within_budget`)
 - **Cache Hit Rate**: 76.5%
@@ -28,9 +28,9 @@
 | Phase | Invocations | Tool Calls | Failed Tools | Uncached Input | Cache Read | Output | Duration (s) | Cost (USD) | Share |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `SPEC` | 1 | 2 | 0 | 40,000 | 80,000 | 5,000 | 0 | $0.1950 | 17.8% |
-| `GHERKIN` | 2 | 3 | 0 | 60,000 | 160,000 | 9,000 | 40 | $0.3250 | 29.7% |
-| `RED` | 1 | 1 | 0 | 25,000 | 75,000 | 3,000 | 50 | $0.0173 | 1.6% |
-| `IMPLEMENT` | 3 | 5 | 2 | 120,000 | 410,000 | 24,000 | 145 | $0.5385 | 49.1% |
+| `SCENARIOS` | 2 | 3 | 0 | 60,000 | 160,000 | 9,000 | 40 | $0.3250 | 29.7% |
+| `TESTS` | 1 | 1 | 0 | 25,000 | 75,000 | 3,000 | 50 | $0.0173 | 1.6% |
+| `BUILD` | 3 | 5 | 2 | 120,000 | 410,000 | 24,000 | 145 | $0.5385 | 49.1% |
 | `VERIFY` | 1 | 1 | 0 | 20,000 | 140,000 | 4,000 | 35 | $0.0202 | 1.8% |
 
 ## Breakdown by Model

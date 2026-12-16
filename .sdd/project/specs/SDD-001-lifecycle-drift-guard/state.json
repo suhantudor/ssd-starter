@@ -4,8 +4,8 @@
   "active": false,
   "phase": "DONE",
   "approved": true,
-  "approvedAt": "2026-12-16T20:00:24.549Z",
-  "approvedHash": "d98d8d8e03de0a69c4eb771fed290e2c1f29a4f7b2fd3fe641b4d9292a989d5a",
+  "approvedAt": "2026-12-16T20:58:01.870Z",
+  "approvedHash": "bf320595078ead6f23e7690a17b42f5afb7d177dd8438c1b8913322a912d6ce1",
   "budgetUsd": 5,
   "softWarnPct": 75,
   "hardStopPct": 100,
@@ -16,24 +16,24 @@
       "at": "2026-12-16T18:00:00.000Z"
     },
     {
-      "phase": "GHERKIN",
-      "at": "2026-12-16T20:00:24.472Z"
+      "phase": "SCENARIOS",
+      "at": "2026-12-16T20:58:01.789Z"
     },
     {
-      "phase": "RED",
-      "at": "2026-12-16T20:00:24.579Z"
+      "phase": "TESTS",
+      "at": "2026-12-16T20:58:01.900Z"
     },
     {
-      "phase": "IMPLEMENT",
-      "at": "2026-12-16T20:00:24.651Z"
+      "phase": "BUILD",
+      "at": "2026-12-16T20:58:01.972Z"
     },
     {
       "phase": "VERIFY",
-      "at": "2026-12-16T20:00:24.724Z"
+      "at": "2026-12-16T20:58:02.043Z"
     },
     {
       "phase": "DONE",
-      "at": "2026-12-16T20:00:24.796Z"
+      "at": "2026-12-16T20:58:02.115Z"
     }
   ]
 }

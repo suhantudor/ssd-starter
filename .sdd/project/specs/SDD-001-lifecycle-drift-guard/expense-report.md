@@ -1,6 +1,6 @@
 # Agent Execution Expense Report: SDD-001 (lifecycle-drift-guard)
 
-- **Generated**: 2026-12-16T20:00:24.761Z
+- **Generated**: 2026-12-16T20:58:02.079Z
 - **Status**: `DONE`
 - **Budget**: $0.8832 / $5.00 (17.7% — `within_budget`)
 - **Cache Hit Rate**: 84.8%
@@ -28,9 +28,9 @@
 | Phase | Invocations | Tool Calls | Failed Tools | Uncached Input | Cache Read | Output | Duration (s) | Cost (USD) | Share |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `SPEC` | 2 | 3 | 0 | 40,000 | 135,000 | 5,500 | 35 | $0.2162 | 24.5% |
-| `GHERKIN` | 3 | 4 | 0 | 55,000 | 265,000 | 8,500 | 80 | $0.3312 | 37.5% |
-| `RED` | 1 | 2 | 0 | 20,000 | 80,000 | 3,000 | 35 | $0.0159 | 1.8% |
-| `IMPLEMENT` | 3 | 6 | 1 | 90,000 | 530,000 | 26,000 | 135 | $0.2819 | 31.9% |
+| `SCENARIOS` | 3 | 4 | 0 | 55,000 | 265,000 | 8,500 | 80 | $0.3312 | 37.5% |
+| `TESTS` | 1 | 2 | 0 | 20,000 | 80,000 | 3,000 | 35 | $0.0159 | 1.8% |
+| `BUILD` | 3 | 6 | 1 | 90,000 | 530,000 | 26,000 | 135 | $0.2819 | 31.9% |
 | `VERIFY` | 2 | 2 | 0 | 35,000 | 330,000 | 7,000 | 65 | $0.0379 | 4.3% |
 
 ## Breakdown by Model

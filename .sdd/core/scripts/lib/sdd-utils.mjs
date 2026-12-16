@@ -1,11 +1,49 @@
 import { execFileSync, execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
+
+import { formatLanguagesLabel, resolveLanguageExtensions } from "./presets.mjs";
+
+export const DEFAULT_PROJECT_CONFIG = {
+  schemaVersion: 1,
+  enabled: true,
+  specsDir: ".sdd/project/specs",
+  ledgerFile: ".sdd/project/ledger.csv",
+  languages: [],
+  guard: {
+    mode: "advisory",
+    protectedPaths: ["src/"],
+    strictPaths: [],
+  },
+  routing: {
+    SPEC: "pro",
+    SCENARIOS: "pro",
+    TESTS: "fast",
+    BUILD: "fast",
+    VERIFY: "fast",
+    REVIEW: "pro",
+  },
+  budget: {
+    defaultUsd: 5.0,
+    softWarnPct: 75,
+    hardStopPct: 100,
+  },
+  bdd: {
+    adapter: "none",
+    scopes: ["@web"],
+  },
+  conventions: {
+    architectureDocs: [],
+    implementationSkills: [],
+    errorCodePattern: "",
+    verifyCommands: [],
+  },
+};
 
 export const CURRENT_CONFIG_SCHEMA_VERSION = 1;
 
-export const VALID_PHASES = ["SPEC", "GHERKIN", "RED", "IMPLEMENT", "VERIFY", "DONE"];
+export const VALID_PHASES = ["SPEC", "SCENARIOS", "TESTS", "BUILD", "VERIFY", "DONE"];
 
 export const LEDGER_HEADERS = [
   "spec_id",
@@ -36,7 +74,7 @@ const SCENARIO_LINE_RE = /^\s*Scenario(?:\s+Outline)?:\s*(.+)$/;
 const FEATURE_LINE_RE = /^\s*Feature:/;
 const RULE_LINE_RE = /^\s*Rule:/;
 const TAG_TOKEN_RE = /@[A-Za-z0-9_.:-]+/g;
-const NEGATIVE_CONTRACT_TAGS = ["@validation", "@auth", "@not-found", "@conflict"];
+const NEGATIVE_CONTRACT_TAGS = ["@validation", "@auth", "@not-found", "@conflict", "@security"];
 
 export function readStdinJson() {
   try {
@@ -101,7 +139,34 @@ export function loadProjectConfig(workspaceDir) {
   if (!config || config.enabled === false) {
     return null;
   }
-  return config;
+
+  return {
+    ...DEFAULT_PROJECT_CONFIG,
+    ...config,
+    specsDir: config.specsDir || DEFAULT_PROJECT_CONFIG.specsDir,
+    ledgerFile: config.ledgerFile || DEFAULT_PROJECT_CONFIG.ledgerFile,
+    languages: Array.isArray(config.languages) ? config.languages : [],
+    guard: {
+      ...DEFAULT_PROJECT_CONFIG.guard,
+      ...(config.guard || {}),
+    },
+    routing: {
+      ...DEFAULT_PROJECT_CONFIG.routing,
+      ...(config.routing || {}),
+    },
+    budget: {
+      ...DEFAULT_PROJECT_CONFIG.budget,
+      ...(config.budget || {}),
+    },
+    bdd: {
+      ...DEFAULT_PROJECT_CONFIG.bdd,
+      ...(config.bdd || {}),
+    },
+    conventions: {
+      ...DEFAULT_PROJECT_CONFIG.conventions,
+      ...(config.conventions || {}),
+    },
+  };
 }
 
 export function listAllSpecs(workspaceDir, projectConfig) {
@@ -546,7 +611,7 @@ export function buildEfficiencyHints(report, pricing) {
 
   const totalInvocations = Number(totals.modelInvocations || 0);
   const execPhaseInvocations = (report.byPhase || [])
-    .filter((row) => row.phase === "IMPLEMENT" || row.phase === "VERIFY")
+    .filter((row) => row.phase === "BUILD" || row.phase === "VERIFY")
     .reduce((acc, row) => acc + Number(row.invocations || 0), 0);
 
   if (totalSpend > 0 && totalInvocations >= 6 && execPhaseInvocations / totalInvocations > 0.5) {
@@ -1004,6 +1069,8 @@ export function discoverProjectRoutes(workspaceDir, projectConfig, options = {})
     /@[A-Za-z0-9_]+\.(?:get|post|put|patch|delete|route)\(\s*["'](\/[^"']*)["']/g,
   ];
 
+  const allowedExts = resolveLanguageExtensions(projectConfig?.languages);
+
   const walkGeneric = (dirPath) => {
     const entries = readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
@@ -1015,10 +1082,18 @@ export function discoverProjectRoutes(workspaceDir, projectConfig, options = {})
         walkGeneric(fullPath);
         continue;
       }
-      if (!entry.isFile() || !/\.(ts|js|mjs|go|py)$/.test(entry.name)) {
+      if (!entry.isFile()) {
         continue;
       }
-      if (/(?:\.test\.|\.spec\.|_test\.go$)/.test(entry.name)) {
+      const ext = extname(entry.name).toLowerCase();
+      if (allowedExts) {
+        if (!allowedExts.has(ext)) {
+          continue;
+        }
+      } else if (!/\.(ts|tsx|js|jsx|mjs|go|py|rs|java|cs|rb)$/.test(entry.name)) {
+        continue;
+      }
+      if (/(?:\.test\.|\.spec\.|_test\.go$|_test\.py$|^test_.*\.py$|_test\.rs$)/.test(entry.name)) {
         continue;
       }
       const content = readFileSync(fullPath, "utf8");
@@ -1409,4 +1484,233 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
 
   lines.push("");
   return { markdown: lines.join("\n"), coverage, summary: { specs: specs.length, totalScenarios, totalSpend, totalRework, verdictCounts } };
+}
+
+const CLARIFICATION_MARKER_RE = /\[NEEDS CLARIFICATION(?::[^\]]*)?\]/gi;
+const TASK_CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/;
+
+export function findUnresolvedClarifications(specDir) {
+  const findings = [];
+  const filesToScan = [];
+
+  const specMdPath = join(specDir, "spec.md");
+  if (existsSync(specMdPath)) {
+    filesToScan.push({ label: "spec.md", path: specMdPath });
+  }
+
+  const scenariosDir = join(specDir, "scenarios");
+  if (existsSync(scenariosDir)) {
+    const featureFiles = readdirSync(scenariosDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".feature"))
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b));
+    for (const fileName of featureFiles) {
+      filesToScan.push({ label: `scenarios/${fileName}`, path: join(scenariosDir, fileName) });
+    }
+  }
+
+  for (const fileInfo of filesToScan) {
+    const lines = readFileSync(fileInfo.path, "utf8").split(/\r?\n/);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i += 1) {
+      const rawLine = lines[i];
+      if (/^\s*```/.test(rawLine)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) {
+        continue;
+      }
+      const withoutInlineCode = rawLine.replace(/`[^`]*`/g, "");
+      CLARIFICATION_MARKER_RE.lastIndex = 0;
+      if (CLARIFICATION_MARKER_RE.test(withoutInlineCode)) {
+        findings.push({
+          file: fileInfo.label,
+          line: i + 1,
+          text: rawLine.trim(),
+        });
+      }
+    }
+  }
+
+  return findings;
+}
+
+export function inspectTasksFile(specDir) {
+  const tasksPath = join(specDir, "tasks.md");
+  if (!existsSync(tasksPath)) {
+    return { exists: false, total: 0, completed: 0, pending: 0, pendingItems: [] };
+  }
+
+  const lines = readFileSync(tasksPath, "utf8").split(/\r?\n/);
+  let total = 0;
+  let completed = 0;
+  const pendingItems = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(TASK_CHECKBOX_RE);
+    if (!match) {
+      continue;
+    }
+    total += 1;
+    if (match[1].toLowerCase() === "x") {
+      completed += 1;
+    } else {
+      pendingItems.push({ line: i + 1, text: match[2].trim() });
+    }
+  }
+
+  return {
+    exists: true,
+    total,
+    completed,
+    pending: total - completed,
+    pendingItems,
+  };
+}
+
+function listFilesShallow(dirPath) {
+  if (!existsSync(dirPath)) {
+    return [];
+  }
+  return readdirSync(dirPath, { withFileTypes: true })
+    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function listFilesRecursive(dirPath, rootDir = dirPath) {
+  if (!existsSync(dirPath)) {
+    return [];
+  }
+  const results = [];
+  const entries = readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const full = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listFilesRecursive(full, rootDir));
+    } else if (entry.isFile()) {
+      results.push(relative(rootDir, full).replaceAll("\\", "/"));
+    }
+  }
+  return results;
+}
+
+export function buildContextMap(workspaceDir, projectConfig) {
+  const coverage = scanSurfaceCoverage(workspaceDir, projectConfig);
+  const specs = listAllSpecs(workspaceDir, projectConfig);
+  const allowedScopes = Array.isArray(projectConfig?.bdd?.scopes) ? projectConfig.bdd.scopes : [];
+  const constitutionPath = join(workspaceDir, ".sdd", "project", "constitution.md");
+
+  const routeOwners = new Map();
+  for (const r of coverage.routes) {
+    for (const owner of r.coveredBy) {
+      routeOwners.set(owner, (routeOwners.get(owner) || 0) + 1);
+    }
+  }
+
+  const specSummaries = specs.map(({ specDir, state }) => {
+    const id = state.specId || basename(specDir);
+    const featureSummary = inspectFeatureFiles(specDir, allowedScopes, id);
+    const tasksSummary = inspectTasksFile(specDir);
+    return {
+      specId: id,
+      featureSlug: state.featureSlug || basename(specDir),
+      phase: String(state.phase || "SPEC"),
+      scenarios: featureSummary.totalScenarios,
+      ownedRoutes: routeOwners.get(id) || 0,
+      hasChangesLog: existsSync(join(specDir, "changes.md")),
+      tasks: tasksSummary,
+    };
+  });
+
+  const dbSchemas = listFilesShallow(join(workspaceDir, "src", "db", "schemas")).filter(
+    (name) => !name.endsWith("/"),
+  );
+  const services = listFilesShallow(join(workspaceDir, "src", "services")).filter((name) => !name.endsWith("/"));
+  const repositories = listFilesShallow(join(workspaceDir, "src", "repositories")).filter(
+    (name) => !name.endsWith("/"),
+  );
+  const integrations = listFilesShallow(join(workspaceDir, "src", "integrations"));
+  const unitTests = listFilesRecursive(join(workspaceDir, ".sdd", "project", "unit")).filter((name) =>
+    /\.(test|spec)\.(ts|mts|js|mjs|py|cs|java)$|_test\.(go|rs|py)$|^test_.*\.py$/.test(name),
+  );
+
+  return {
+    generatedAt: new Date().toISOString(),
+    projectName: projectConfig?.projectName || basename(workspaceDir),
+    languages: Array.isArray(projectConfig?.languages) ? projectConfig.languages : [],
+    constitutionExists: existsSync(constitutionPath),
+    coverage,
+    specs: specSummaries,
+    inventory: {
+      dbSchemas,
+      services,
+      repositories,
+      integrations,
+      unitTests,
+    },
+  };
+}
+
+export function renderContextMapMarkdown(contextMap) {
+  const { coverage, specs, inventory } = contextMap;
+  const lines = [
+    `# Brownfield Context Map — ${contextMap.projectName}`,
+    "",
+    `- **Generated**: ${contextMap.generatedAt}`,
+    ...(contextMap.languages?.length > 0 ? [`- **Languages**: ${formatLanguagesLabel(contextMap.languages)}`] : []),
+    `- **Constitution**: ${contextMap.constitutionExists ? "`.sdd/project/constitution.md` (present)" : "Missing"}`,
+    `- **Route Coverage**: ${coverage.covered}/${coverage.total} (${coverage.coveragePct.toFixed(1)}%) — ${coverage.api.total} API routes, ${coverage.pages.total} UI pages`,
+    `- **Specs**: ${specs.length} | **Schemas**: ${inventory.dbSchemas.length} | **Services**: ${inventory.services.length} | **Repositories**: ${inventory.repositories.length} | **Integrations**: ${inventory.integrations.length} | **SDD Unit Suites**: ${inventory.unitTests.length}`,
+    "",
+    "## Spec Ownership Directory",
+    "",
+    "| Spec | Slug | Phase | Scenarios | Routes Owned | Changes Log |",
+    "| :--- | :--- | :--- | ---: | ---: | :--- |",
+  ];
+
+  for (const s of specs) {
+    lines.push(
+      `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
+    );
+  }
+
+  const apiRoutes = coverage.routes.filter((r) => r.kind === "api");
+  const pageRoutes = coverage.routes.filter((r) => r.kind === "page");
+
+  if (apiRoutes.length > 0) {
+    lines.push("", "## API Routes -> Owning Spec", "", "| Route | Spec(s) | Source File |", "| :--- | :--- | :--- |");
+    for (const r of apiRoutes) {
+      const owners = r.coveredBy.length > 0 ? r.coveredBy.map((id) => `\`${id}\``).join(", ") : "**UNCOVERED**";
+      lines.push(`| \`${r.route}\` | ${owners} | \`${r.file}\` |`);
+    }
+  }
+
+  if (pageRoutes.length > 0) {
+    lines.push("", "## UI Pages -> Owning Spec", "", "| Route | Spec(s) | Source File |", "| :--- | :--- | :--- |");
+    for (const r of pageRoutes) {
+      const owners = r.coveredBy.length > 0 ? r.coveredBy.map((id) => `\`${id}\``).join(", ") : "**UNCOVERED**";
+      lines.push(`| \`${r.route}\` | ${owners} | \`${r.file}\` |`);
+    }
+  }
+
+  const appendListSection = (title, items) => {
+    lines.push("", `## ${title}`, "");
+    if (items.length === 0) {
+      lines.push("- None");
+      return;
+    }
+    for (const item of items) {
+      lines.push(`- \`${item}\``);
+    }
+  };
+
+  appendListSection("Database Schemas (`src/db/schemas`)", inventory.dbSchemas);
+  appendListSection("Domain Services (`src/services`)", inventory.services);
+  appendListSection("Repositories (`src/repositories`)", inventory.repositories);
+  appendListSection("Integrations (`src/integrations`)", inventory.integrations);
+  appendListSection("SDD Unit Test Suites (`.sdd/project/unit`)", inventory.unitTests);
+
+  lines.push("");
+  return lines.join("\n");
 }

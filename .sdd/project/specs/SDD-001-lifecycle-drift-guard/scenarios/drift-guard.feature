@@ -9,7 +9,7 @@ Feature: Phase Guard & Spec Drift Detection
     @happy-path
     Scenario: Approved non-drifted spec allows edits to protected paths
       Given guard mode is "strict" for protected path "src/"
-      And spec "SDD-001" is approved in phase "IMPLEMENT" with no drift
+      And spec "SDD-001" is approved in phase "BUILD" with no drift
       When a PreToolUse write targets "src/app/page.tsx"
       Then phase-guard should return decision "allow"
 
@@ -24,7 +24,7 @@ Feature: Phase Guard & Spec Drift Detection
     @conflict
     Scenario: Editing a feature file after approval triggers drift protection
       Given guard mode is "strict" for protected path "src/"
-      And spec "SDD-001" is approved in phase "IMPLEMENT"
+      And spec "SDD-001" is approved in phase "BUILD"
       When "scenarios/cli.feature" is modified without re-running "sdd.mjs approve"
       And a PreToolUse write targets "src/app/page.tsx"
       Then phase-guard should return decision "deny"

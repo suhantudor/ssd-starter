@@ -3,6 +3,7 @@ import { basename, join, resolve } from "node:path";
 
 import {
   checkSpecDrift,
+  findUnresolvedClarifications,
   inspectFeatureFiles,
   listAllSpecs,
   loadProjectConfig,
@@ -79,6 +80,10 @@ function main() {
     }
     if (featureSummary.missingSpecTags.length > 0) {
       failures.push(`${label}: ${featureSummary.missingSpecTags.length} scenario(s) missing @spec:${state.specId} tag.`);
+    }
+    const clarifications = findUnresolvedClarifications(specDir);
+    if (clarifications.length > 0) {
+      failures.push(`${label}: ${clarifications.length} unresolved [NEEDS CLARIFICATION] marker(s).`);
     }
 
     if (flags.maxBudget !== null && Number.isFinite(flags.maxBudget)) {

@@ -31,7 +31,7 @@ Autonomous coding sessions can start editing protected source directories before
 
 - **Validation**:
   - `sdd.mjs new` requires both `<ID>` and `<slug>` and refuses to overwrite an existing spec directory unless `--force` is passed.
-  - `sdd.mjs phase` accepts only `SPEC`, `GHERKIN`, `RED`, `IMPLEMENT`, `VERIFY`, or `DONE`.
+  - `sdd.mjs phase` accepts only `SPEC`, `SCENARIOS`, `TESTS`, `BUILD`, `VERIFY`, or `DONE`.
   - `sdd.mjs audit` requires at least one `.feature` scenario, a configured project scope tag (`@cli`, `@hooks`, `@adapter`), and `@spec:<ID>`.
 
 | Condition | Surface | Behavior / Exit Code |

@@ -2,12 +2,12 @@
   "schemaVersion": "1.1.0",
   "specId": "SDD-003",
   "featureSlug": "budget-gate-alerts",
-  "status": "GHERKIN",
+  "status": "SCENARIOS",
   "conversationIds": [
     "30000003-0003-4003-8003-000000000001",
     "30000003-0003-4003-8003-000000000002"
   ],
-  "generatedAt": "2026-12-16T20:00:28.818Z",
+  "generatedAt": "2026-12-16T20:58:07.233Z",
   "currency": "USD",
   "budget": {
     "limitUsd": 3,
@@ -44,7 +44,7 @@
       "costUsd": 0.135
     },
     {
-      "phase": "GHERKIN",
+      "phase": "SCENARIOS",
       "invocations": 2,
       "toolCalls": 2,
       "failedToolCalls": 0,

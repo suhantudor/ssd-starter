@@ -16,7 +16,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `specs/SDD-001-lifecycle-drift-guard/` | `DONE` | Yes | `verified` | Full 5-phase lifecycle, SHA-256 `approvedHash` drift detection, `@cli` & `@hooks` Gherkin contracts, multi-model spend + subagent rollup (`expense-report.{json,md}`), and `verification.json`. |
 | `specs/SDD-002-multi-stack-adapters/` | `DONE` | Yes | `verified` | `Scenario Outline` table expansion, `@adapter` & `@cli` route coverage (`100%`), Cucumber JSON telemetry, and rework/retry `Efficiency Insights` in `expense-report.md` and `dashboard.md`. |
-| `specs/SDD-003-budget-gate-alerts/` | `GHERKIN` | No | `unverified` | In-progress draft awaiting human approval (`sdd approve`), with `SPEC`/`GHERKIN` spend tracked in `expense-report.{json,md}` and `ledger.csv` and no `verification.json` yet. |
+| `specs/SDD-003-budget-gate-alerts/` | `SCENARIOS` | No | `unverified` | In-progress draft awaiting human approval (`sdd approve`), with `SPEC`/`SCENARIOS` spend tracked in `expense-report.{json,md}` and `ledger.csv` and no `verification.json` yet. |
 
 ### Generated Artifact Files
 

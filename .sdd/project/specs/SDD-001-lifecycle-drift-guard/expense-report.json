@@ -7,7 +7,7 @@
     "10000001-0001-4001-8001-000000000001",
     "10000001-0001-4001-8001-000000000002"
   ],
-  "generatedAt": "2026-12-16T20:00:24.761Z",
+  "generatedAt": "2026-12-16T20:58:02.079Z",
   "currency": "USD",
   "budget": {
     "limitUsd": 5,
@@ -44,7 +44,7 @@
       "costUsd": 0.21625
     },
     {
-      "phase": "GHERKIN",
+      "phase": "SCENARIOS",
       "invocations": 3,
       "toolCalls": 4,
       "failedToolCalls": 0,
@@ -55,7 +55,7 @@
       "costUsd": 0.33125
     },
     {
-      "phase": "RED",
+      "phase": "TESTS",
       "invocations": 1,
       "toolCalls": 2,
       "failedToolCalls": 0,
@@ -66,7 +66,7 @@
       "costUsd": 0.0159
     },
     {
-      "phase": "IMPLEMENT",
+      "phase": "BUILD",
       "invocations": 3,
       "toolCalls": 6,
       "failedToolCalls": 1,

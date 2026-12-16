@@ -195,9 +195,213 @@ func wire(r interface{ GET(string, any) }) {
   }
 }
 
+function testAiFactoryEnhancements() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-factory-v13-"));
+  try {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", dir, "--project-name", "factory-demo"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    // 1. init.mjs scaffolds constitution.md, guard.strictPaths, and routing
+    expectEqual(existsSync(join(dir, ".sdd", "project", "constitution.md")), true, "constitution.md created");
+    const constitutionText = readFileSync(join(dir, ".sdd", "project", "constitution.md"), "utf8");
+    expectMatch(constitutionText, /factory-demo/, "constitution.md substitutes projectName");
+
+    const cfg = JSON.parse(readFileSync(join(dir, ".sdd", "project", "config.json"), "utf8"));
+    expectEqual(cfg.guard.strictPaths, [], "guard.strictPaths defaults to empty array");
+    expectEqual(cfg.routing.SPEC, "pro", "routing defaults SPEC to pro");
+    expectEqual(cfg.routing.SCENARIOS, "pro", "routing defaults SCENARIOS to pro");
+    expectEqual(cfg.routing.TESTS, "fast", "routing defaults TESTS to fast");
+    expectEqual(cfg.routing.BUILD, "fast", "routing defaults BUILD to fast");
+
+    // 2. sdd new --surfaces creates all 9 .feature files + tasks.md
+    runCli(
+      "sdd.mjs",
+      ["new", "AF-001", "payments", "--dir", dir, "--surfaces", "api,ui,flows,webhooks,security,integrations,cli,a11y,seo"],
+      dir,
+      coreRoot,
+    );
+    const specDir = join(dir, ".sdd", "project", "specs", "AF-001-payments");
+    for (const file of [
+      "api.feature",
+      "ui.feature",
+      "flows.feature",
+      "webhooks.feature",
+      "security.feature",
+      "integrations.feature",
+      "cli.feature",
+      "a11y.feature",
+      "seo.feature",
+    ]) {
+      expectEqual(existsSync(join(specDir, "scenarios", file)), true, `Created scenario ${file}`);
+    }
+    expectEqual(existsSync(join(specDir, "tasks.md")), true, "tasks.md created");
+
+    // 3. Clarify Gate blocks approval when [NEEDS CLARIFICATION] is present, passes once removed
+    const specPath = join(specDir, "spec.md");
+    const originalSpec = readFileSync(specPath, "utf8");
+    writeFileSync(specPath, `${originalSpec}\n- [NEEDS CLARIFICATION: Should webhooks retry?]\n`);
+    let clarifyBlocked = false;
+    try {
+      runCli("sdd.mjs", ["approve", "--dir", dir], dir, coreRoot);
+    } catch {
+      clarifyBlocked = true;
+    }
+    expectEqual(clarifyBlocked, true, "Clarify Gate blocks approval on [NEEDS CLARIFICATION]");
+
+    writeFileSync(specPath, originalSpec);
+    runCli("sdd.mjs", ["approve", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["phase", "DONE", "--skip-verification", "--dir", dir], dir, coreRoot);
+
+    // 4. sdd change reopens DONE spec cleanly by ID and writes changes.md
+    runCli(
+      "sdd.mjs",
+      ["change", "AF-001", "--title", "Support refunds", "--reason", "Customer self-service", "--dir", dir],
+      dir,
+      coreRoot,
+    );
+    const stateAfterChange = JSON.parse(readFileSync(join(specDir, "state.json"), "utf8"));
+    expectEqual(stateAfterChange.active, true, "sdd change reactivates spec");
+    expectEqual(stateAfterChange.phase, "SPEC", "sdd change sets phase to SPEC");
+    expectEqual(stateAfterChange.approved, false, "sdd change clears approved flag");
+    expectEqual(stateAfterChange.changeHistory.length, 1, "sdd change records changeHistory");
+    const changesMd = readFileSync(join(specDir, "changes.md"), "utf8");
+    expectMatch(changesMd, /Support refunds/, "changes.md records change title");
+
+    // 5. guard.strictPaths denies sensitive path even in advisory mode
+    cfg.guard.strictPaths = ["src/auth/"];
+    writeFileSync(join(dir, ".sdd", "project", "config.json"), JSON.stringify(cfg, null, 2));
+    const strictGuard = runHook(
+      "phase-guard.mjs",
+      {
+        cwd: dir,
+        workspacePaths: [dir],
+        hookEventName: "PreToolUse",
+        toolCall: { id: "ts1", name: "write_file", args: { Path: "src/auth/guard.ts" } },
+      },
+      coreRoot,
+    );
+    expectEqual(strictGuard.decision, "deny", "guard.strictPaths blocks unapproved edits in advisory mode");
+
+    const nonStrictGuard = runHook(
+      "phase-guard.mjs",
+      {
+        cwd: dir,
+        workspacePaths: [dir],
+        hookEventName: "PreToolUse",
+        toolCall: { id: "ts2", name: "write_file", args: { Path: "src/utils/helper.ts" } },
+      },
+      coreRoot,
+    );
+    expectEqual(nonStrictGuard.decision, "allow", "Non-strict protected paths stay advisory");
+
+    // 6. sdd context generates context-map.md
+    mkdirSync(join(dir, "src", "services"), { recursive: true });
+    writeFileSync(join(dir, "src", "services", "billingService.ts"), "export {};\n");
+    runCli("sdd.mjs", ["context", "--dir", dir], dir, coreRoot);
+    const ctxMd = readFileSync(join(dir, ".sdd", "project", "context-map.md"), "utf8");
+    expectMatch(ctxMd, /billingService\.ts/, "context-map.md inventories services");
+    expectMatch(ctxMd, /AF-001/, "context-map.md includes AF-001");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testLanguagePresetsAndPolyglotInit() {
+  // 1. init.mjs --help prints --lang
+  const helpOut = runCli("init.mjs", ["--help"]);
+  expectMatch(helpOut, /--lang/, "init.mjs --help documents --lang");
+
+  // 2. Explicit --lang ts,go on empty temp dir
+  const polyExplicitDir = mkdtempSync(join(tmpdir(), "sdd-lang-explicit-"));
+  try {
+    runCli("init.mjs", ["--dir", polyExplicitDir, "--lang", "ts,go"]);
+    const cfg = JSON.parse(readFileSync(join(polyExplicitDir, ".sdd", "project", "config.json"), "utf8"));
+    expectEqual(cfg.languages, ["ts", "go"], "--lang ts,go sets languages array");
+    expectEqual(cfg.guard.protectedPaths, ["src/", "cmd/", "internal/", "pkg/"], "--lang ts,go unions protectedPaths");
+    expectEqual(
+      cfg.conventions.verifyCommands,
+      ["npx tsc --noEmit", "go vet ./...", "go test ./..."],
+      "--lang ts,go unions verifyCommands",
+    );
+    expectEqual(cfg.bdd.adapter, "vitest-cucumber", "--lang ts,go picks ts default adapter");
+    const constitution = readFileSync(join(polyExplicitDir, ".sdd", "project", "constitution.md"), "utf8");
+    expectMatch(constitution, /TypeScript \(ts\), Go \(go\)/, "constitution.md formats languages");
+  } finally {
+    rmSync(polyExplicitDir, { recursive: true, force: true });
+  }
+
+  // 3. Auto-detecting polyglot repo (tsconfig.json + go.mod + playwright.config.ts)
+  const polyDetectDir = mkdtempSync(join(tmpdir(), "sdd-lang-detect-"));
+  try {
+    writeFileSync(join(polyDetectDir, "tsconfig.json"), "{}\n");
+    writeFileSync(join(polyDetectDir, "go.mod"), "module example.com/poly\n\ngo 1.23\n");
+    writeFileSync(join(polyDetectDir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", polyDetectDir]);
+    const cfg = JSON.parse(readFileSync(join(polyDetectDir, ".sdd", "project", "config.json"), "utf8"));
+    expectEqual(cfg.languages, ["ts", "go"], "Auto-detected polyglot languages");
+    expectEqual(cfg.bdd.adapter, "playwright-bdd", "Playwright marker wins for adapter");
+    expectEqual(cfg.guard.protectedPaths, ["src/", "cmd/", "internal/", "pkg/"], "Auto-detected polyglot protectedPaths");
+    expectEqual(
+      cfg.conventions.verifyCommands,
+      ["npx tsc --noEmit", "go vet ./...", "go test ./..."],
+      "Auto-detected polyglot verifyCommands",
+    );
+  } finally {
+    rmSync(polyDetectDir, { recursive: true, force: true });
+  }
+
+  // 4. Invalid --lang cobol fails with non-zero exit
+  const invalidDir = mkdtempSync(join(tmpdir(), "sdd-lang-invalid-"));
+  try {
+    let failed = false;
+    try {
+      runCli("init.mjs", ["--dir", invalidDir, "--lang", "cobol"]);
+    } catch {
+      failed = true;
+    }
+    expectEqual(failed, true, "Unsupported --lang must fail");
+  } finally {
+    rmSync(invalidDir, { recursive: true, force: true });
+  }
+
+  // 5. Minimal hand-written config.json + 6. Language-scoped route discovery
+  const miniDir = mkdtempSync(join(tmpdir(), "sdd-lang-mini-"));
+  try {
+    mkdirSync(join(miniDir, ".sdd", "project", "specs"), { recursive: true });
+    writeFileSync(
+      join(miniDir, ".sdd", "project", "config.json"),
+      JSON.stringify({ enabled: true, projectName: "mini", languages: ["python"] }, null, 2),
+    );
+    const statusOut = runCli("sdd.mjs", ["status", "--dir", miniDir]);
+    expectMatch(statusOut, /No active spec in mini/, "Minimal config.json works with sdd status");
+    const ciOut = runCli("ci-check.mjs", ["--dir", miniDir]);
+    expectMatch(ciOut, /SDD CI Gate passed/, "Minimal config.json works with ci-check.mjs");
+
+    // Language-scoped route discovery: languages=["go"] ignores .js files
+    writeFileSync(
+      join(miniDir, ".sdd", "project", "config.json"),
+      JSON.stringify({ enabled: true, projectName: "go-only", languages: ["go"], guard: { protectedPaths: ["cmd/"] } }, null, 2),
+    );
+    mkdirSync(join(miniDir, "cmd"), { recursive: true });
+    writeFileSync(
+      join(miniDir, "cmd", "routes.go"),
+      `package cmd\nfunc wire(r interface{ GET(string, any) }) {\n  r.GET("/health", nil)\n}\n`,
+    );
+    writeFileSync(join(miniDir, "cmd", "mock.js"), `app.${"get"}("/stray", () => {});\n`);
+    const covJson = JSON.parse(runCli("sdd.mjs", ["coverage", "--dir", miniDir, "--json"]));
+    expectEqual(covJson.total, 1, "Language-scoped route discovery ignores .js when languages=[\"go\"]");
+    expectEqual(covJson.routes[0].route, "/health", "Discovers /health from cmd/routes.go");
+  } finally {
+    rmSync(miniDir, { recursive: true, force: true });
+  }
+}
+
 function main() {
   testMultiStackInit();
   testGoAdapterAndCucumberTelemetry();
+  testAiFactoryEnhancements();
+  testLanguagePresetsAndPolyglotInit();
 
   const tempRoot = mkdtempSync(join(tmpdir(), "sdd-kit-verify-v11-"));
   try {
@@ -265,8 +469,9 @@ Feature: Demo feature
 
     // 4. Approve -> computes approvedHash; drift check passes
     runCli("sdd.mjs", ["approve", "--dir", tempRoot], tempRoot, coreRoot);
-    runCli("sdd.mjs", ["phase", "IMPLEMENT", "--dir", tempRoot], tempRoot, coreRoot);
+    runCli("sdd.mjs", ["phase", "BUILD", "--dir", tempRoot], tempRoot, coreRoot);
     const approvedState = JSON.parse(readFileSync(statePath, "utf8"));
+    expectEqual(approvedState.phase, "BUILD", "Phase set to BUILD");
     expectEqual(approvedState.approved, true);
     expectTrue(typeof approvedState.approvedHash === "string" && approvedState.approvedHash.length === 64);
 
@@ -510,6 +715,10 @@ Feature: Docs
         ],
       }),
     );
+    // Override verifyCommands to a runnable local command since tempRoot has no node_modules
+    cfg.conventions = { verifyCommands: ['node -e "process.exit(0)"'] };
+    writeFileSync(configPath, JSON.stringify(cfg, null, 2));
+
     const verifiedOut = runCli("sdd.mjs", ["verify", "--run-checks", "--dir", tempRoot, "--spec", ".sdd/project/specs/TEST-001-demo"], tempRoot, coreRoot);
     expectMatch(verifiedOut, /verified/, "sdd verify reports verified after passing tests");
     const verifiedSnap = JSON.parse(readFileSync(join(specDir, "verification.json"), "utf8"));
@@ -550,7 +759,7 @@ Feature: Docs
     // 10. Re-activate and test budget-gate 75% warn & 100% terminate
     const st = JSON.parse(readFileSync(statePath, "utf8"));
     st.active = true;
-    st.phase = "IMPLEMENT";
+    st.phase = "BUILD";
     writeFileSync(statePath, JSON.stringify(st, null, 2));
 
     parentSteps.push({
@@ -584,7 +793,7 @@ Feature: Docs
     const stopGate = runHook("budget-gate.mjs", { ...common, hookEventName: "PreInvocation", invocationNum: 2 }, coreRoot);
     expectEqual(stopGate.terminationBehavior, "terminate");
 
-    process.stdout.write("All sdd-kit v1.2 checks passed.\n");
+    process.stdout.write("All sdd-kit v1.3 checks passed.\n");
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 # Spec `SDD-003`: `PreInvocation Budget Gate & Soft-Warn Alerts`
 
-- **Status**: `GHERKIN`
+- **Status**: `SCENARIOS`
 - **Owner**: `sdd-architect`
 - **Target Budget**: `$3.00` (from `.sdd/project/config.json`)
 

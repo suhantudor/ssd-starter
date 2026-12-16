@@ -13,4 +13,4 @@ description: Explains how sdd-kit Expense Engine v2 tracks token costs, subagent
 - **Subagent Rollup**: Automatically discovers child subagent transcripts referenced by the parent conversation and rolls their invocations, tokens, failures, and spend into `totals.subagentCostUsd` and `subagents[]`.
 - **Rework / Retry Overhead**: Attributes model invocation spend immediately following any failed tool command (`exit_code !== 0`) to `totals.reworkCostUsd` and `totals.reworkInvocations`.
 - **Scenario Cost Efficiency**: Correlates `.feature` scenarios with `.sdd/.cache/last-results.json` to report `passedScenarios`, `failedScenarios`, `costPerScenarioUsd`, and `costPerPassingScenarioUsd`.
-- **Efficiency Insights**: Flags low cache hit rates (`<50%`), high rework ratios (`>=20%`), or expensive model usage during `IMPLEMENT`/`VERIFY` loops.
+- **Efficiency Insights**: Flags low cache hit rates (`<50%`), high rework ratios (`>=20%`), or expensive model usage during `BUILD`/`VERIFY` loops.
