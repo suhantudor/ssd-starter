@@ -9,31 +9,5 @@
   "budgetUsd": 4,
   "softWarnPct": 75,
   "hardStopPct": 100,
-  "budgetHardCapBypass": false,
-  "phaseHistory": [
-    {
-      "phase": "SPEC",
-      "at": "2026-12-16T18:00:00.000Z"
-    },
-    {
-      "phase": "SCENARIOS",
-      "at": "2026-12-16T20:58:04.457Z"
-    },
-    {
-      "phase": "TESTS",
-      "at": "2026-12-16T20:58:04.566Z"
-    },
-    {
-      "phase": "BUILD",
-      "at": "2026-12-16T20:58:04.637Z"
-    },
-    {
-      "phase": "VERIFY",
-      "at": "2026-12-16T20:58:04.709Z"
-    },
-    {
-      "phase": "DONE",
-      "at": "2026-12-16T20:58:04.781Z"
-    }
-  ]
+  "budgetHardCapBypass": false
 }

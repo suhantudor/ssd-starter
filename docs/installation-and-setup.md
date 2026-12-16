@@ -59,7 +59,7 @@ your-project/                           # Self-contained opted-in repository
         ├── bdd/                        # Chosen BDD adapter & step definitions
         ├── unit/                       # Optional fast SDD unit tests (kept outside protected source dirs)
         └── specs/<ID>-<slug>/
-            ├── state.json              # Phase, phaseHistory, changeHistory, approval hash, budget overrides
+            ├── state.json              # Phase, changeHistory, approval hash, budget overrides
             ├── spec.md                 # Technical specification (+ Clarify Gate markers)
             ├── tasks.md                # Atomic slice checklist
             ├── changes.md              # Post-DONE delta & scope evolution log

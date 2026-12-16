@@ -21,7 +21,7 @@ Autonomous coding sessions can start editing protected source directories before
 ## 2. Data Model & Persistence Impact
 
 - **Spec State (`.sdd/project/specs/<ID>-<slug>/state.json`)**:
-  - Stores `specId`, `featureSlug`, `active`, `phase`, `approved`, `approvedAt`, `approvedHash`, `budgetUsd`, `softWarnPct`, `hardStopPct`, `budgetHardCapBypass`, and `phaseHistory[]`.
+  - Stores `specId`, `featureSlug`, `active`, `phase`, `approved`, `approvedAt`, `approvedHash`, `budgetUsd`, `softWarnPct`, `hardStopPct`, and `budgetHardCapBypass`.
 - **Single Active Spec Invariant**:
   - Running `sdd.mjs new` sets `active: false` on any previously active spec before activating the newly created spec.
 - **Verification Snapshot (`verification.json`)**:

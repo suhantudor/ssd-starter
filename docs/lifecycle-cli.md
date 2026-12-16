@@ -69,7 +69,7 @@ node .sdd/core/scripts/sdd.mjs approve [--spec <ID-or-dir>]
 ```
 
 ### `phase`
-Transitions the spec to `SPEC`, `SCENARIOS`, `TESTS`, `BUILD`, `VERIFY`, or `DONE` and appends `{ phase, at }` to `phaseHistory`.
+Transitions the spec to `SPEC`, `SCENARIOS`, `TESTS`, `BUILD`, `VERIFY`, or `DONE`.
 
 ```bash
 node .sdd/core/scripts/sdd.mjs phase <PHASE> [--spec <ID-or-dir>] [--run-checks] [--skip-verification]

@@ -156,7 +156,6 @@ function cmdNew(workspaceDir, config, args, flags) {
   }
 
   mkdirSync(join(specDir, "scenarios"), { recursive: true });
-  const now = new Date().toISOString();
   const state = {
     specId,
     featureSlug,
@@ -169,7 +168,6 @@ function cmdNew(workspaceDir, config, args, flags) {
     softWarnPct: pricing.softWarnPct,
     hardStopPct: pricing.hardStopPct,
     budgetHardCapBypass: false,
-    phaseHistory: [{ phase: "SPEC", at: now }],
   };
   writeJsonSafe(join(specDir, "state.json"), state);
 
@@ -284,9 +282,6 @@ function cmdChange(workspaceDir, config, args, flags) {
   state.active = true;
   state.approved = false;
   state.phase = "SPEC";
-  const phaseHistory = Array.isArray(state.phaseHistory) ? [...state.phaseHistory] : [];
-  phaseHistory.push({ phase: "SPEC", at: now, note: `change #${changeNumber}: ${changeTitle}` });
-  state.phaseHistory = phaseHistory;
 
   const changeHistory = [...existingHistory];
   changeHistory.push({
@@ -311,14 +306,10 @@ function cmdPhase(workspaceDir, config, args, flags) {
   }
 
   const { specDir, statePath, state } = resolveTargetSpec(workspaceDir, config, flags.spec);
-  const now = new Date().toISOString();
   state.phase = nextPhase;
   if (nextPhase === "DONE") {
     state.active = false;
   }
-  const history = Array.isArray(state.phaseHistory) ? [...state.phaseHistory] : [];
-  history.push({ phase: nextPhase, at: now });
-  state.phaseHistory = history;
   writeJsonSafe(statePath, state);
 
   const reportPath = join(specDir, "expense-report.json");

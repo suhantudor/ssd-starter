@@ -4,36 +4,10 @@
   "active": false,
   "phase": "DONE",
   "approved": true,
-  "approvedAt": "2026-12-16T20:58:01.870Z",
-  "approvedHash": "bf320595078ead6f23e7690a17b42f5afb7d177dd8438c1b8913322a912d6ce1",
+  "approvedAt": "2026-12-16T21:10:35.260Z",
+  "approvedHash": "fb40cafbb2f9851bc449236fe81afe5270031ea1e3d29bcabea6b99e260d804b",
   "budgetUsd": 5,
   "softWarnPct": 75,
   "hardStopPct": 100,
-  "budgetHardCapBypass": false,
-  "phaseHistory": [
-    {
-      "phase": "SPEC",
-      "at": "2026-12-16T18:00:00.000Z"
-    },
-    {
-      "phase": "SCENARIOS",
-      "at": "2026-12-16T20:58:01.789Z"
-    },
-    {
-      "phase": "TESTS",
-      "at": "2026-12-16T20:58:01.900Z"
-    },
-    {
-      "phase": "BUILD",
-      "at": "2026-12-16T20:58:01.972Z"
-    },
-    {
-      "phase": "VERIFY",
-      "at": "2026-12-16T20:58:02.043Z"
-    },
-    {
-      "phase": "DONE",
-      "at": "2026-12-16T20:58:02.115Z"
-    }
-  ]
+  "budgetHardCapBypass": false
 }

@@ -162,7 +162,7 @@ Created by `sdd new` inside `.sdd/project/specs/<ID>-<slug>/state.json` (manage 
 | `approved`, `approvedAt`, `approvedHash` | Set by `sdd approve`. `approvedHash` is the SHA-256 hex digest of `spec.md` + `scenarios/*.feature`. |
 | `budgetUsd`, `softWarnPct`, `hardStopPct` | Per-spec budget overrides copied from `config.json` / `--budget` at creation. |
 | `budgetHardCapBypass` | Set to `true` manually to allow continuing past `hardStopPct` (`100%`). |
-| `phaseHistory`, `changeHistory` | Timestamped audit trails updated by `sdd phase` and `sdd change`. |
+| `changeHistory` | Timestamped audit trail updated by `sdd change`. |
 
 ## Phase 0 `constitution.md`
 
