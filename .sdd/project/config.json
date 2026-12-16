@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "enabled": true,
+  "projectName": "sdd-starter",
+  "specsDir": ".sdd/project/specs",
+  "ledgerFile": ".sdd/project/ledger.csv",
+  "guard": {
+    "mode": "advisory",
+    "protectedPaths": [".sdd/core/"]
+  },
+  "budget": {
+    "defaultUsd": 5.0,
+    "softWarnPct": 75,
+    "hardStopPct": 100
+  },
+  "bdd": {
+    "adapter": "none",
+    "scopes": ["@cli", "@hooks", "@adapter"]
+  },
+  "conventions": {
+    "architectureDocs": ["README.md"],
+    "implementationSkills": [],
+    "errorCodePattern": "",
+    "verifyCommands": ["node .sdd/core/installer/verify-hooks.mjs"]
+  }
+}

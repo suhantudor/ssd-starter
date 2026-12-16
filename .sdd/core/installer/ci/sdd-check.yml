@@ -1,0 +1,31 @@
+name: SDD Kit Verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  sdd-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Compile Gherkin scenarios
+        run: yarn bdd:gen
+
+      - name: Run SDD CI Gate
+        run: node .sdd/core/scripts/ci-check.mjs --max-budget 5.0
+
+      - name: Append SDD Summary to Job Summary
+        if: always()
+        run: |
+          for spec in .sdd/project/specs/*/; do
+            node .sdd/core/scripts/sdd.mjs pr-summary --spec "$spec" >> "$GITHUB_STEP_SUMMARY" || true
+          done
