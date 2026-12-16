@@ -1,0 +1,23 @@
+{
+  "specId": "SDD-003",
+  "featureSlug": "budget-gate-alerts",
+  "active": false,
+  "phase": "GHERKIN",
+  "approved": false,
+  "approvedAt": null,
+  "approvedHash": null,
+  "budgetUsd": 3,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "phaseHistory": [
+    {
+      "phase": "SPEC",
+      "at": "2026-12-16T18:00:00.000Z"
+    },
+    {
+      "phase": "GHERKIN",
+      "at": "2026-12-16T20:00:28.774Z"
+    }
+  ]
+}

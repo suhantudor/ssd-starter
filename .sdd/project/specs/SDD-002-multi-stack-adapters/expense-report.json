@@ -1,0 +1,146 @@
+{
+  "schemaVersion": "1.1.0",
+  "specId": "SDD-002",
+  "featureSlug": "multi-stack-adapters",
+  "status": "DONE",
+  "conversationIds": [
+    "20000002-0002-4002-8002-000000000001",
+    "20000002-0002-4002-8002-000000000002"
+  ],
+  "generatedAt": "2026-12-16T20:00:26.872Z",
+  "currency": "USD",
+  "budget": {
+    "limitUsd": 4,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "spentUsd": 1.09595,
+    "utilizationPct": 27.4,
+    "status": "within_budget"
+  },
+  "totals": {
+    "modelInvocations": 8,
+    "toolCalls": 12,
+    "failedToolCalls": 2,
+    "wallClockSeconds": 270,
+    "inputTokens": 265000,
+    "cacheReadTokens": 865000,
+    "outputTokens": 45000,
+    "cacheHitRatePct": 76.55,
+    "reworkInvocations": 2,
+    "reworkCostUsd": 0.5,
+    "subagentCostUsd": 0.1525,
+    "costUsd": 1.09595
+  },
+  "byPhase": [
+    {
+      "phase": "SPEC",
+      "invocations": 1,
+      "toolCalls": 2,
+      "failedToolCalls": 0,
+      "inputTokens": 40000,
+      "cacheReadTokens": 80000,
+      "outputTokens": 5000,
+      "durationSeconds": 0,
+      "costUsd": 0.195
+    },
+    {
+      "phase": "GHERKIN",
+      "invocations": 2,
+      "toolCalls": 3,
+      "failedToolCalls": 0,
+      "inputTokens": 60000,
+      "cacheReadTokens": 160000,
+      "outputTokens": 9000,
+      "durationSeconds": 40,
+      "costUsd": 0.325
+    },
+    {
+      "phase": "RED",
+      "invocations": 1,
+      "toolCalls": 1,
+      "failedToolCalls": 0,
+      "inputTokens": 25000,
+      "cacheReadTokens": 75000,
+      "outputTokens": 3000,
+      "durationSeconds": 50,
+      "costUsd": 0.01725
+    },
+    {
+      "phase": "IMPLEMENT",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 2,
+      "inputTokens": 120000,
+      "cacheReadTokens": 410000,
+      "outputTokens": 24000,
+      "durationSeconds": 145,
+      "costUsd": 0.5385
+    },
+    {
+      "phase": "VERIFY",
+      "invocations": 1,
+      "toolCalls": 1,
+      "failedToolCalls": 0,
+      "inputTokens": 20000,
+      "cacheReadTokens": 140000,
+      "outputTokens": 4000,
+      "durationSeconds": 35,
+      "costUsd": 0.0202
+    }
+  ],
+  "byModel": [
+    {
+      "model": "gemini-4-neon",
+      "pricingSource": "pricing.json",
+      "invocations": 5,
+      "inputTokens": 190000,
+      "cacheReadTokens": 500000,
+      "outputTokens": 28000,
+      "costUsd": 1.02
+    },
+    {
+      "model": "gemini-2.5-flash",
+      "pricingSource": "pricing.json",
+      "invocations": 3,
+      "inputTokens": 75000,
+      "cacheReadTokens": 365000,
+      "outputTokens": 17000,
+      "costUsd": 0.07595
+    }
+  ],
+  "subagents": [
+    {
+      "conversationId": "20000002-0002-4002-8002-000000000002",
+      "invocations": 1,
+      "toolCalls": 2,
+      "failedToolCalls": 0,
+      "inputTokens": 30000,
+      "cacheReadTokens": 70000,
+      "outputTokens": 4000,
+      "costUsd": 0.1525
+    }
+  ],
+  "scenarioMetrics": {
+    "totalScenarios": 6,
+    "executedScenarios": 6,
+    "passedScenarios": 6,
+    "failedScenarios": 0,
+    "skippedScenarios": 0,
+    "unexecutedScenarios": 0,
+    "costPerScenarioUsd": 0.182658,
+    "costPerPassingScenarioUsd": 0.182658,
+    "contractCoverage": {
+      "hasHappyPath": true,
+      "negativeTagsFound": [
+        "@conflict",
+        "@not-found",
+        "@validation"
+      ],
+      "missingScopeTags": 0,
+      "missingSpecTags": 0
+    }
+  },
+  "efficiencyHints": [
+    "High retry/rework overhead ($0.5000, 45.6% of total spend) following failed tool commands. Run targeted checks earlier."
+  ]
+}

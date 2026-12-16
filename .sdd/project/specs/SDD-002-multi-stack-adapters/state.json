@@ -1,0 +1,39 @@
+{
+  "specId": "SDD-002",
+  "featureSlug": "multi-stack-adapters",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-16T20:00:26.645Z",
+  "approvedHash": "7fa3ec0a60c6169c3a0192f2151908cdc1fea4e48cf0be9a189a337e0468883d",
+  "budgetUsd": 4,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "phaseHistory": [
+    {
+      "phase": "SPEC",
+      "at": "2026-12-16T18:00:00.000Z"
+    },
+    {
+      "phase": "GHERKIN",
+      "at": "2026-12-16T20:00:26.563Z"
+    },
+    {
+      "phase": "RED",
+      "at": "2026-12-16T20:00:26.678Z"
+    },
+    {
+      "phase": "IMPLEMENT",
+      "at": "2026-12-16T20:00:26.755Z"
+    },
+    {
+      "phase": "VERIFY",
+      "at": "2026-12-16T20:00:26.832Z"
+    },
+    {
+      "phase": "DONE",
+      "at": "2026-12-16T20:00:26.912Z"
+    }
+  ]
+}

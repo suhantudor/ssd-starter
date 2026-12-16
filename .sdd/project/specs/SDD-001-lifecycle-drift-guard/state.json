@@ -1,0 +1,39 @@
+{
+  "specId": "SDD-001",
+  "featureSlug": "lifecycle-drift-guard",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-16T20:00:24.549Z",
+  "approvedHash": "d98d8d8e03de0a69c4eb771fed290e2c1f29a4f7b2fd3fe641b4d9292a989d5a",
+  "budgetUsd": 5,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "phaseHistory": [
+    {
+      "phase": "SPEC",
+      "at": "2026-12-16T18:00:00.000Z"
+    },
+    {
+      "phase": "GHERKIN",
+      "at": "2026-12-16T20:00:24.472Z"
+    },
+    {
+      "phase": "RED",
+      "at": "2026-12-16T20:00:24.579Z"
+    },
+    {
+      "phase": "IMPLEMENT",
+      "at": "2026-12-16T20:00:24.651Z"
+    },
+    {
+      "phase": "VERIFY",
+      "at": "2026-12-16T20:00:24.724Z"
+    },
+    {
+      "phase": "DONE",
+      "at": "2026-12-16T20:00:24.796Z"
+    }
+  ]
+}

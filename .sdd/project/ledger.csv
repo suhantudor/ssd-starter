@@ -1,1 +1,4 @@
 spec_id,feature_slug,status,generated_at,budget_usd,spent_usd,utilization_pct,invocations,tool_calls,failed_tool_calls,input_tokens,cache_read_tokens,output_tokens,cache_hit_rate_pct,wall_clock_seconds,scenarios_total,passed_scenarios,failed_scenarios,cost_per_scenario_usd,cost_per_passing_scenario_usd,rework_cost_usd,subagent_cost_usd
+SDD-001,lifecycle-drift-guard,DONE,2026-12-16T20:00:24.761Z,5.00,0.883200,17.66,11,17,1,240000,1340000,50000,84.81,350,7,7,0,0.126171,0.126171,0.031400,0.157500
+SDD-002,multi-stack-adapters,DONE,2026-12-16T20:00:26.872Z,4.00,1.095950,27.40,8,12,2,265000,865000,45000,76.55,270,6,6,0,0.182658,0.182658,0.500000,0.152500
+SDD-003,budget-gate-alerts,GHERKIN,2026-12-16T20:00:28.818Z,3.00,0.294050,9.80,3,3,0,75000,195000,11000,72.22,40,4,,,0.073513,,0.000000,0.141250

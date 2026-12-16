@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.2.0",
+  "specId": "SDD-001",
+  "featureSlug": "lifecycle-drift-guard",
+  "phase": "DONE",
+  "verifiedAt": "2026-12-16T20:00:26.480Z",
+  "git": {
+    "commit": "4a2d3e226d564b6d99ae5ff086afb68e3ba6368e",
+    "shortCommit": "4a2d3e2",
+    "branch": "main",
+    "dirty": true
+  },
+  "spec": {
+    "approved": true,
+    "approvedHash": "d98d8d8e03de0a69c4eb771fed290e2c1f29a4f7b2fd3fe641b4d9292a989d5a",
+    "currentHash": "d98d8d8e03de0a69c4eb771fed290e2c1f29a4f7b2fd3fe641b4d9292a989d5a",
+    "drifted": false
+  },
+  "scenarios": {
+    "defined": 7,
+    "hasResults": true,
+    "executed": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "negativeTags": [
+      "@auth",
+      "@conflict",
+      "@not-found",
+      "@validation"
+    ],
+    "featureFiles": [
+      "cli.feature",
+      "drift-guard.feature"
+    ]
+  },
+  "verifyCommands": [
+    {
+      "command": "node .sdd/core/installer/verify-hooks.mjs",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 1640
+    }
+  ],
+  "expense": {
+    "spentUsd": 0.8832,
+    "reworkCostUsd": 0.0314,
+    "subagentCostUsd": 0.1575,
+    "cacheHitRatePct": 84.81
+  },
+  "verdict": "verified"
+}
