@@ -7,9 +7,28 @@ export interface ApiScenarioContext {
   lastText: string;
 }
 
-export const test = base.extend<{ apiCtx: ApiScenarioContext }>({
+export interface CliScenarioContext {
+  lastExitCode: number | null;
+  lastStdout: string;
+  lastStderr: string;
+}
+
+export async function captureApiResponse(apiCtx: ApiScenarioContext, response: APIResponse) {
+  apiCtx.lastResponse = response;
+  apiCtx.lastText = await response.text();
+  try {
+    apiCtx.lastJson = JSON.parse(apiCtx.lastText);
+  } catch {
+    apiCtx.lastJson = null;
+  }
+}
+
+export const test = base.extend<{ apiCtx: ApiScenarioContext; cliCtx: CliScenarioContext }>({
   apiCtx: async ({}, use) => {
     await use({ lastResponse: null, lastJson: null, lastText: "" });
+  },
+  cliCtx: async ({}, use) => {
+    await use({ lastExitCode: null, lastStdout: "", lastStderr: "" });
   },
 });
 

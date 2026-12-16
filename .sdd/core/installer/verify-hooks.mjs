@@ -441,6 +441,23 @@ function main() {
     expectEqual(pluginsCfg.entries[0].path, ".sdd", "plugins.json path points to .sdd");
     expectEqual(pluginsCfg.entries[0].include_only, ["core"], "plugins.json includes only core");
     expectEqual(existsSync(join(tempRoot, ".sdd", "project", "bdd", "playwright.ts")), true);
+    for (const stepFile of [
+      "api.steps.ts",
+      "ui.steps.ts",
+      "flows.steps.ts",
+      "seo.steps.ts",
+      "a11y.steps.ts",
+      "webhooks.steps.ts",
+      "security.steps.ts",
+      "integrations.steps.ts",
+      "cli.steps.ts",
+    ]) {
+      expectEqual(
+        existsSync(join(tempRoot, ".sdd", "project", "bdd", "steps", stepFile)),
+        true,
+        `Scaffolded playwright-bdd step file ${stepFile}`,
+      );
+    }
 
     // 3. sdd.mjs new creates active spec, deactivating any prior active spec
     runCli("sdd.mjs", ["new", "OLD-000", "prior", "--dir", tempRoot, "--budget", "2.0"], tempRoot, coreRoot);

@@ -5,7 +5,7 @@ All BDD wiring, fixtures, and step definitions live inside `.sdd/project/bdd/`, 
 ## Supported Adapters
 
 ### 1. `playwright-bdd` (Playwright + Gherkin)
-Scaffolded files: `.sdd/project/bdd/playwright.ts`, `fixtures.ts`, `steps/api.steps.ts`, `steps/ui.steps.ts`.
+Scaffolded files: `.sdd/project/bdd/playwright.ts`, `fixtures.ts`, and per-surface step files under `steps/` (`api.steps.ts`, `ui.steps.ts`, `flows.steps.ts`, `seo.steps.ts`, `a11y.steps.ts`, `webhooks.steps.ts`, `security.steps.ts`, `integrations.steps.ts`, `cli.steps.ts`).
 
 `createSddBddProjects()` defines three Playwright projects filtered by tag:
 - `bdd-web` (`@web`, output in `.sdd/.cache/bdd/web`)

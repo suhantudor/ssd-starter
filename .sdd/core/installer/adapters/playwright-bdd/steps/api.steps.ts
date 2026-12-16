@@ -1,6 +1,6 @@
-import { expect } from "@playwright/test";
+import { type APIResponse, expect } from "@playwright/test";
 
-import { Given, Then, When } from "../fixtures";
+import { captureApiResponse, Then, When } from "../fixtures";
 
 function getByPath(obj: unknown, path: string): unknown {
   if (obj === null || obj === undefined) {
@@ -19,11 +19,11 @@ function getByPath(obj: unknown, path: string): unknown {
 
 async function sendRequest(
   request: {
-    get: (url: string) => Promise<import("@playwright/test").APIResponse>;
-    post: (url: string, options?: { data?: unknown }) => Promise<import("@playwright/test").APIResponse>;
-    put: (url: string, options?: { data?: unknown }) => Promise<import("@playwright/test").APIResponse>;
-    patch: (url: string, options?: { data?: unknown }) => Promise<import("@playwright/test").APIResponse>;
-    delete: (url: string, options?: { data?: unknown }) => Promise<import("@playwright/test").APIResponse>;
+    get: (url: string) => Promise<APIResponse>;
+    post: (url: string, options?: { data?: unknown }) => Promise<APIResponse>;
+    put: (url: string, options?: { data?: unknown }) => Promise<APIResponse>;
+    patch: (url: string, options?: { data?: unknown }) => Promise<APIResponse>;
+    delete: (url: string, options?: { data?: unknown }) => Promise<APIResponse>;
   },
   method: string,
   path: string,
@@ -47,26 +47,9 @@ async function sendRequest(
   }
 }
 
-async function captureResponse(
-  apiCtx: import("../fixtures").ApiScenarioContext,
-  response: import("@playwright/test").APIResponse
-) {
-  apiCtx.lastResponse = response;
-  apiCtx.lastText = await response.text();
-  try {
-    apiCtx.lastJson = JSON.parse(apiCtx.lastText);
-  } catch {
-    apiCtx.lastJson = null;
-  }
-}
-
-Given("I am authenticated with the {string} storage state", async ({}, _role: string) => {
-  // Authentication storage state is configured at the Playwright project level.
-});
-
 When("I send a {word} request to {string}", async ({ request, apiCtx }, method: string, path: string) => {
   const response = await sendRequest(request, method, path);
-  await captureResponse(apiCtx, response);
+  await captureApiResponse(apiCtx, response);
 });
 
 When(
@@ -74,7 +57,7 @@ When(
   async ({ request, apiCtx }, method: string, path: string, docString: string) => {
     const parsed = JSON.parse(docString);
     const response = await sendRequest(request, method, path, parsed);
-    await captureResponse(apiCtx, response);
+    await captureApiResponse(apiCtx, response);
   }
 );
 
@@ -125,4 +108,34 @@ Then("the JSON error code should match {string}", async ({ apiCtx }, pattern: st
   const body = apiCtx.lastJson as { error?: { code?: string }; code?: string };
   const code = body.error?.code ?? body.code ?? "";
   expect(code).toMatch(new RegExp(pattern));
+});
+
+Then("the JSON path {string} should be a number", async ({ apiCtx }, jsonPath: string) => {
+  expect(apiCtx.lastJson, `Expected JSON response, got: ${apiCtx.lastText}`).not.toBeNull();
+  expect(typeof getByPath(apiCtx.lastJson, jsonPath)).toBe("number");
+});
+
+Then("the JSON path {string} should be a boolean", async ({ apiCtx }, jsonPath: string) => {
+  expect(apiCtx.lastJson, `Expected JSON response, got: ${apiCtx.lastText}`).not.toBeNull();
+  expect(typeof getByPath(apiCtx.lastJson, jsonPath)).toBe("boolean");
+});
+
+Then("the JSON path {string} should equal number {int}", async ({ apiCtx }, jsonPath: string, expected: number) => {
+  expect(apiCtx.lastJson, `Expected JSON response, got: ${apiCtx.lastText}`).not.toBeNull();
+  expect(getByPath(apiCtx.lastJson, jsonPath)).toBe(expected);
+});
+
+Then(
+  "the response header {string} should contain {string}",
+  async ({ apiCtx }, headerName: string, expected: string) => {
+    expect(apiCtx.lastResponse, "Expected an API response to be captured").not.toBeNull();
+    const headers = apiCtx.lastResponse?.headers() ?? {};
+    const actual = headers[headerName.toLowerCase()] ?? "";
+    expect(actual.toLowerCase()).toContain(expected.toLowerCase());
+  }
+);
+
+Then("the response body should contain {string}", async ({ apiCtx }, snippet: string) => {
+  expect(apiCtx.lastResponse, "Expected an API response to be captured").not.toBeNull();
+  expect(apiCtx.lastText.toLowerCase()).toContain(snippet.toLowerCase());
 });
