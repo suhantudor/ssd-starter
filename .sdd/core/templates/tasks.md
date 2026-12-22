@@ -4,6 +4,6 @@ Break the approved spec into small, dependency-ordered slices tied to files and 
 
 - [ ] **T1 [DB / Schema]**: Define or update database schemas and migrations
 - [ ] **T2 [API / Validation]**: Implement endpoint(s), request validation, auth wrapper, and `ERR_*` codes (`scenarios/api.feature`)
-- [ ] **T3 [Unit]**: Cover pure service, entitlement, validation, or error-mapping edge cases in `.sdd/project/unit/`
+- [ ] **T3 [Service / Logic]**: Implement pure domain, entitlement, validation, and error-mapping logic
 - [ ] **T4 [UI / Flow]**: Implement UI views and stateful user journeys (`scenarios/ui.feature` / `scenarios/flows.feature`)
-- [ ] **T5 [Review & Verify]**: Run `sdd-reviewer` audit against `.sdd/project/constitution.md`, verify `100%` coverage, and run `sdd phase DONE`
+- [ ] **T5 [Review & Verify]**: Run `sdd-reviewer` audit against `.sdd/project/constitution.md`, verify coverage, run `conventions.verifyCommands`, and finish with `sdd phase DONE`

@@ -26,6 +26,9 @@ jobs:
       - name: Append SDD Summary to Job Summary
         if: always()
         run: |
+          node .sdd/core/scripts/sdd.mjs budget >> "$GITHUB_STEP_SUMMARY" || true
+          echo "" >> "$GITHUB_STEP_SUMMARY"
           for spec in .sdd/project/specs/*/; do
+            [ -f "${spec}state.json" ] || continue
             node .sdd/core/scripts/sdd.mjs pr-summary --spec "$spec" >> "$GITHUB_STEP_SUMMARY" || true
           done

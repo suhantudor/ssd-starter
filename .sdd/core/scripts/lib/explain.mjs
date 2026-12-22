@@ -1,0 +1,248 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+
+import {
+  checkSpecDrift,
+  expandFeaturePaths,
+  inspectFeatureFiles,
+  listAllSpecs,
+  parseTasksFile,
+  readFocusRegistry,
+  readJsonSafe,
+  resolveAdhocExpensePath,
+  resolveGlobalBudget,
+  resolveIdPrefix,
+  resolveSpec,
+  resolveSpecBudget,
+  routeMatchesPath,
+  scanSurfaceCoverage,
+} from "./sdd-utils.mjs";
+
+function extractSummaryBlock(filePath) {
+  if (!existsSync(filePath)) {
+    return "";
+  }
+  const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+  const kept = [];
+  for (const line of lines) {
+    if (/^##\s+/.test(line) && kept.length > 0) {
+      break;
+    }
+    if (line.trim().length > 0 && !line.startsWith("#")) {
+      kept.push(line.trim());
+    }
+    if (kept.length >= 4) {
+      break;
+    }
+  }
+  return kept.join(" ");
+}
+
+function explainProject(workspaceDir, config, json) {
+  const specs = listAllSpecs(workspaceDir, config);
+  const coverage = scanSurfaceCoverage(workspaceDir, config);
+  const globalBudget = resolveGlobalBudget(workspaceDir, config);
+  const focusRegistry = readFocusRegistry(workspaceDir);
+  const adhocReport = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
+  const adhocSpend = Number(adhocReport?.totals?.costUsd ?? 0);
+
+  let specSpend = 0;
+  const phaseCounts = {};
+  for (const s of specs) {
+    const ph = String(s.state?.phase || "SPEC");
+    phaseCounts[ph] = (phaseCounts[ph] || 0) + 1;
+    const rep = readJsonSafe(join(s.specDir, "expense-report.json"), null);
+    specSpend += Number(rep?.totals?.costUsd ?? 0);
+  }
+  const totalSpend = specSpend + adhocSpend;
+
+  const data = {
+    kind: "project",
+    projectName: config.projectName || basename(workspaceDir),
+    idPrefix: resolveIdPrefix(config),
+    languages: config.languages || [],
+    adapter: config.bdd?.adapter || "none",
+    guardMode: config.guard?.mode || "advisory",
+    specs: specs.length,
+    phaseCounts,
+    coveragePct: coverage.coveragePct,
+    coveredRoutes: coverage.covered,
+    totalRoutes: coverage.total,
+    spend: {
+      totalUsd: totalSpend,
+      specsUsd: specSpend,
+      adhocUsd: adhocSpend,
+      globalLimitUsd: globalBudget.maxTotalUsd,
+    },
+    cliFocus: focusRegistry.cliDefault,
+  };
+
+  if (json) {
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  const phases = Object.entries(phaseCounts)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(", ");
+  const focusText = focusRegistry.cliDefault
+    ? `${focusRegistry.cliDefault.mode}${focusRegistry.cliDefault.specId ? ` (${focusRegistry.cliDefault.specId})` : ""}`
+    : "unbound (Free-Form)";
+
+  const lines = [
+    `Project: ${data.projectName} (prefix: ${data.idPrefix})`,
+    `Stack:   ${data.languages.join(", ") || "unspecified"} | Adapter: ${data.adapter} | Guard: ${data.guardMode}`,
+    `Focus:   ${focusText}`,
+    `Specs:   ${data.specs}${phases ? ` (${phases})` : ""}`,
+    `Routes:  ${data.coveredRoutes}/${data.totalRoutes} covered (${data.coveragePct.toFixed(1)}%)`,
+    `Budget:  $${totalSpend.toFixed(4)} / $${globalBudget.maxTotalUsd.toFixed(2)} (specs: $${specSpend.toFixed(4)}, ad-hoc: $${adhocSpend.toFixed(4)})`,
+    "",
+    "Try: `sdd tree --budget`, `sdd budget`, `sdd explain <ID|/route|file>`, or `sdd discover --diff`",
+  ];
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+function explainSpec(workspaceDir, config, spec, json) {
+  const { specDir, state } = spec;
+  const drift = checkSpecDrift(specDir, state);
+  const features = inspectFeatureFiles(specDir, config.bdd?.scopes || [], state.specId);
+  const tasks = parseTasksFile(specDir);
+  const report = readJsonSafe(join(specDir, "expense-report.json"), null);
+  const budget = resolveSpecBudget(workspaceDir, config, state.specId, state);
+  const verification = readJsonSafe(join(specDir, "verification.json"), null);
+  const summary = extractSummaryBlock(join(specDir, "spec.md"));
+
+  const data = {
+    kind: "spec",
+    specId: state.specId,
+    slug: state.featureSlug,
+    phase: state.phase,
+    approved: Boolean(state.approved),
+    drifted: drift.drifted,
+    activeTask: state.activeTask || null,
+    summary,
+    tasks: { completed: tasks.completed, total: tasks.total, items: tasks.items },
+    scenarios: features.totalScenarios,
+    negativeTags: features.negativeTagsFound,
+    verificationVerdict: verification?.verdict || null,
+    spentUsd: Number(report?.totals?.costUsd ?? 0),
+    budgetUsd: budget.budgetUsd,
+  };
+
+  if (json) {
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  const lines = [
+    `Spec:    ${data.specId} (${data.slug})`,
+    `Phase:   ${data.phase} | Approved: ${data.approved ? "Yes" : "No"}${data.drifted ? " [DRIFT]" : ""}`,
+    `Tasks:   ${data.tasks.completed}/${data.tasks.total}${data.activeTask ? ` (active: ${data.activeTask})` : ""}`,
+    `Tests:   ${data.scenarios} scenario(s) | Negative: ${data.negativeTags.join(", ") || "none"}${data.verificationVerdict ? ` | Verdict: ${data.verificationVerdict}` : ""}`,
+    `Budget:  $${data.spentUsd.toFixed(4)} / $${data.budgetUsd.toFixed(2)}`,
+  ];
+  if (summary) {
+    lines.push("", summary);
+  }
+  if (tasks.items.length > 0) {
+    lines.push("", "Task Checklist:");
+    for (const item of tasks.items) {
+      lines.push(`  [${item.done ? "x" : " "}] ${item.id}${item.tag ? ` [${item.tag}]` : ""}: ${item.title}`);
+    }
+  }
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+function explainRouteOrFile(workspaceDir, config, target, json) {
+  const cleanTarget = target.trim().replaceAll("\\", "/");
+  const isRoute = cleanTarget.startsWith("/");
+  const specs = listAllSpecs(workspaceDir, config);
+  const matchingOwners = [];
+
+  for (const spec of specs) {
+    const scenariosDir = join(spec.specDir, "scenarios");
+    let matched = false;
+    const matchedFiles = [];
+    if (existsSync(scenariosDir)) {
+      const files = readdirSync(scenariosDir).filter((f) => f.endsWith(".feature"));
+      for (const f of files) {
+        const content = readFileSync(join(scenariosDir, f), "utf8");
+        if (isRoute) {
+          const paths = expandFeaturePaths(content);
+          if (paths.some((p) => routeMatchesPath(cleanTarget, p) || routeMatchesPath(p, cleanTarget))) {
+            matched = true;
+            matchedFiles.push(`scenarios/${f}`);
+          }
+        } else if (content.includes(cleanTarget) || content.includes(basename(cleanTarget))) {
+          matched = true;
+          matchedFiles.push(`scenarios/${f}`);
+        }
+      }
+    }
+    if (!isRoute && !matched) {
+      const specMd = join(spec.specDir, "spec.md");
+      if (existsSync(specMd) && readFileSync(specMd, "utf8").includes(cleanTarget)) {
+        matched = true;
+        matchedFiles.push("spec.md");
+      }
+    }
+    if (matched) {
+      matchingOwners.push({
+        id: spec.state.specId,
+        slug: spec.state.featureSlug,
+        phase: spec.state.phase,
+        files: matchedFiles,
+      });
+    }
+  }
+
+  const protectedPaths = Array.isArray(config.guard?.protectedPaths) ? config.guard.protectedPaths : [];
+  const strictPaths = Array.isArray(config.guard?.strictPaths) ? config.guard.strictPaths : [];
+  const isProtected = protectedPaths.some((p) => cleanTarget === p || cleanTarget.startsWith(p));
+  const isStrict = strictPaths.some((p) => cleanTarget === p || cleanTarget.startsWith(p));
+
+  const data = {
+    kind: isRoute ? "route" : "file",
+    target: cleanTarget,
+    protected: isProtected,
+    strict: isStrict,
+    owners: matchingOwners,
+  };
+
+  if (json) {
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  const lines = [
+    `${isRoute ? "Route" : "File"}: ${cleanTarget}`,
+    !isRoute
+      ? `Guard: ${isStrict ? "strict" : isProtected ? `protected (${config.guard?.mode || "advisory"})` : "unprotected"}`
+      : "",
+    matchingOwners.length === 0
+      ? "Owners: None found (uncovered — consider adding scenarios to a spec)."
+      : `Owners (${matchingOwners.length}):`,
+  ].filter((l) => l !== "");
+
+  for (const owner of matchingOwners) {
+    lines.push(`  - ${owner.id} (${owner.slug}, ${owner.phase}) — matched: ${owner.files.join(", ")}`);
+  }
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+export function runExplain(workspaceDir, config, args, flags) {
+  const target = args[0];
+  const json = Boolean(flags.json);
+  if (!target) {
+    explainProject(workspaceDir, config, json);
+    return;
+  }
+
+  const spec = resolveSpec(workspaceDir, config, target);
+  if (spec) {
+    explainSpec(workspaceDir, config, spec, json);
+    return;
+  }
+
+  explainRouteOrFile(workspaceDir, config, target, json);
+}

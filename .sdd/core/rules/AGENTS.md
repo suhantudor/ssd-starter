@@ -1,14 +1,17 @@
 # Spec-Driven Development (`sdd-kit`) Rules
 
-When `.sdd/project/config.json` (or legacy `.sdd/config.json`) exists with `"enabled": true`, follow the AI-Factory SDD lifecycle using `.sdd/core/scripts/sdd.mjs`:
+When `.sdd/project/config.json` (or legacy `.sdd/config.json`) exists with `"enabled": true`, follow the SDD lifecycle using `.sdd/core/scripts/sdd.mjs`:
 
-0. **CONSTITUTION & CONTEXT**: Read `.sdd/project/constitution.md` (if present) and `.sdd/project/context-map.md` (refresh via `node .sdd/core/scripts/sdd.mjs context`) before authoring specs or changes.
-1. **SPEC (`SPEC`)**: Run `node .sdd/core/scripts/sdd.mjs new <ID> <slug>` (only one spec active at a time), or `node .sdd/core/scripts/sdd.mjs change <ID> --title "..."` to reopen a `DONE` spec with an entry in `changes.md`. Complete `spec.md` and atomic `tasks.md`; mark open questions with `` `[NEEDS CLARIFICATION: ...]` ``.
-2. **SCENARIOS (`SCENARIOS`)**: Move to `SCENARIOS` (`node .sdd/core/scripts/sdd.mjs phase SCENARIOS`), author `.sdd/project/specs/<ID>-<slug>/scenarios/*.feature` (`api.feature`, `ui.feature`, and opt-in `flows.feature` / `webhooks.feature` / `security.feature` / `integrations.feature` / `cli.feature` / `a11y.feature` / `seo.feature` only where needed) with `@<scope>`, `@<surface>`, behavior tags (`@happy-path`, `@validation`, `@auth`, `@not-found`, `@conflict`, `@security`), and `@spec:<ID>`.
-3. **APPROVAL GATE**: Present `spec.md`, `tasks.md`, and `scenarios/*.feature` to the user. Resolve every `[NEEDS CLARIFICATION: ...]` marker, then run `node .sdd/core/scripts/sdd.mjs approve` (blocked if any clarification marker remains; records `approvedHash` for spec drift detection).
-4. **TESTS (`TESTS`)**: Run `node .sdd/core/scripts/sdd.mjs phase TESTS`, bind steps in `.sdd/project/bdd/` (and SDD unit tests in `.sdd/project/unit/` via `sdd-qa` when applicable), and confirm new scenarios fail for missing implementation.
-5. **BUILD, REVIEW & VERIFY (`BUILD` -> `VERIFY` -> `DONE`)**: Run `node .sdd/core/scripts/sdd.mjs phase BUILD`, build changes per `constitution.md` and `.sdd/project/config.json` `conventions`, run `node .sdd/core/scripts/sdd.mjs phase VERIFY`, execute `conventions.verifyCommands` + BDD suite, audit the diff against `constitution.md` and `spec.md` with `sdd-reviewer`, run `node .sdd/core/scripts/sdd.mjs audit`, then `node .sdd/core/scripts/sdd.mjs phase DONE` (which freezes `verification.json`). Use `sdd.mjs verify`, `sdd.mjs coverage`, `sdd.mjs context`, and `sdd.mjs dashboard` for release snapshots and repo-wide reporting.
+0. **SPEC RELEVANCE CHECK (AGENT-MANAGED)**: New conversations start in **Free-Form** mode so unrelated questions never hit a spec budget cap or pollute spec spend. Evaluate whether the user's request belongs to an existing spec or warrants a new spec:
+   - **Unrelated / ad-hoc request**: Stay in Free-Form mode without asking (or silently run `node .sdd/core/scripts/sdd.mjs focus --adhoc --conversation <conversationId>` before editing protected paths).
+   - **Spec-related request**: Ask the user to confirm whether to track it under the matching spec or create a new one, then bind this session internally (`sdd new`, `sdd change`, `sdd task start --conversation <id>`, or `node .sdd/core/scripts/sdd.mjs focus <ID> --conversation <conversationId>`). Never ask the user to run `sdd focus` manually.
+1. **CONSTITUTION & CONTEXT**: Read `.sdd/project/constitution.md` (if present) and `.sdd/project/context-map.md` (refresh via `sdd context` or `sdd explain`) before authoring specs or changes.
+2. **SPECS & TASKS (`.sdd/project/specs/<ID>-<slug>/`)**:
+   - Each spec folder represents a domain feature/epic/flow with `state.json`, `spec.md`, `tasks.md`, and `scenarios/*.feature`.
+   - Use **Tasks** (`T1`, `T2`, ...) inside `tasks.md` (`sdd task start <T#>` / `sdd task done <T#>`) so spend rolls up per task and spec.
+3. **SPEC & SCENARIOS (`SPEC` -> `SCENARIOS` -> `APPROVE`)**: Complete `spec.md`, `tasks.md`, and `scenarios/*.feature` with `@<scope>`, `@<surface>`, behavior tags, and `@spec:<ID>`. Resolve every `[NEEDS CLARIFICATION: ...]` marker, then run `node .sdd/core/scripts/sdd.mjs approve`.
+4. **TESTS & BUILD (`TESTS` -> `BUILD` -> `VERIFY` -> `DONE`)**: Bind steps in `.sdd/project/bdd/`, implement changes per `constitution.md` and `conventions`, run `conventions.verifyCommands` + BDD suite, audit the diff with `sdd-reviewer`, run `sdd audit`, and finish with `sdd phase DONE --run-checks`.
 
-## Project Configuration & Guardrails
+## Project Configuration & Budget Guardrails
 
-Read `.sdd/project/constitution.md` and `.sdd/project/config.json` first for `languages`, `guard.mode` (`advisory` or `strict`), `guard.protectedPaths`, `guard.strictPaths`, `routing`, `budget`, `bdd`, and `conventions`. Do not silently edit `spec.md` or `scenarios/*.feature` after approval without re-running `node .sdd/core/scripts/sdd.mjs approve`.
+Read `.sdd/project/constitution.md`, `.sdd/project/config.json`, and `.sdd/project/budget.json` first. Use `sdd budget`, `sdd explain`, `sdd tree --budget`, `sdd discover`, and `sdd help` (`.sdd/core/COMMANDS.md`). Never edit `spec.md` or `scenarios/*.feature` after approval without re-running `sdd approve`.

@@ -1,11 +1,11 @@
 {
   "name": "sdd-kit",
   "displayName": "SDD Kit",
-  "version": "1.3.0",
-  "description": "Project-agnostic Spec-Driven Development kit: lifecycle CLI with drift detection, executable Gherkin scenarios across multi-stack adapters, subagent/rework expense reporting, and CI gates.",
+  "version": "2.0.0",
+  "description": "Project-agnostic Spec-Driven Development kit: Specs/Tasks hierarchy, session-scoped focus with free-form mode, centralized budgets, brownfield discovery, drift detection, executable Gherkin adapters, expense reporting, and CI gates.",
   "suggestedPrompts": [
-    "Initialize SDD (.sdd/core/, .sdd/project/, and .agent/plugins.json) in this repository",
-    "Start a new SDD feature spec and Gherkin scenarios with sdd new",
-    "Audit the active SDD spec and review the expense report and PR summary"
+    "Run sdd discover --scan to map this repository into domain specs",
+    "Ask whether this task belongs to an existing spec, a new spec, or Free-Form mode and run sdd focus",
+    "Show the project SDD tree, budget spend, and explain the active target"
   ]
 }

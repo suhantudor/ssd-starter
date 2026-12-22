@@ -142,5 +142,6 @@
   },
   "efficiencyHints": [
     "High retry/rework overhead ($0.5000, 45.6% of total spend) following failed tool commands. Run targeted checks earlier."
-  ]
+  ],
+  "scopeType": "spec"
 }

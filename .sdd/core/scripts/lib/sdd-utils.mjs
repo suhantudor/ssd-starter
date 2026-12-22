@@ -6,12 +6,16 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { formatLanguagesLabel, resolveLanguageExtensions } from "./presets.mjs";
 
 export const DEFAULT_PROJECT_CONFIG = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   enabled: true,
+  idPrefix: "",
   specsDir: ".sdd/project/specs",
   budgetFile: ".sdd/project/budget.json",
   ledgerFile: ".sdd/project/ledger.csv",
   languages: [],
+  focus: {
+    requireConfirmation: true,
+  },
   guard: {
     mode: "advisory",
     protectedPaths: ["src/"],
@@ -42,7 +46,7 @@ export const DEFAULT_PROJECT_CONFIG = {
   },
 };
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 1;
+export const CURRENT_CONFIG_SCHEMA_VERSION = 2;
 
 export const VALID_PHASES = ["SPEC", "SCENARIOS", "TESTS", "BUILD", "VERIFY", "DONE"];
 
@@ -69,6 +73,7 @@ export const LEDGER_HEADERS = [
   "cost_per_passing_scenario_usd",
   "rework_cost_usd",
   "subagent_cost_usd",
+  "scope_type",
 ];
 
 const SCENARIO_LINE_RE = /^\s*Scenario(?:\s+Outline)?:\s*(.+)$/;
@@ -144,9 +149,14 @@ export function loadProjectConfig(workspaceDir) {
   return {
     ...DEFAULT_PROJECT_CONFIG,
     ...config,
+    idPrefix: typeof config.idPrefix === "string" ? config.idPrefix.trim().toUpperCase() : "",
     specsDir: config.specsDir || DEFAULT_PROJECT_CONFIG.specsDir,
     ledgerFile: config.ledgerFile || DEFAULT_PROJECT_CONFIG.ledgerFile,
     languages: Array.isArray(config.languages) ? config.languages : [],
+    focus: {
+      ...DEFAULT_PROJECT_CONFIG.focus,
+      ...(config.focus || {}),
+    },
     guard: {
       ...DEFAULT_PROJECT_CONFIG.guard,
       ...(config.guard || {}),
@@ -168,6 +178,34 @@ export function loadProjectConfig(workspaceDir) {
       ...(config.conventions || {}),
     },
   };
+}
+
+export function deriveIdPrefix(projectName = "") {
+  const cleaned = String(projectName || "")
+    .replace(/([a-z])([A-Z])/g, "$1-$2")
+    .trim();
+  const words = cleaned
+    .split(/[^A-Za-z0-9]+/)
+    .filter((w) => w.length > 0)
+    .filter((w) => !["platform", "app", "web", "service", "repo", "api"].includes(w.toLowerCase()));
+  const pool = words.length > 0 ? words : cleaned.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (pool.length === 0) {
+    return "SDD";
+  }
+  if (pool.length >= 2) {
+    return pool
+      .slice(0, 4)
+      .map((w) => w[0].toUpperCase())
+      .join("");
+  }
+  return pool[0].slice(0, 3).toUpperCase() || "SDD";
+}
+
+export function resolveIdPrefix(projectConfig) {
+  if (typeof projectConfig?.idPrefix === "string" && projectConfig.idPrefix.trim().length > 0) {
+    return projectConfig.idPrefix.trim().toUpperCase();
+  }
+  return deriveIdPrefix(projectConfig?.projectName || "SDD");
 }
 
 export function listAllSpecs(workspaceDir, projectConfig) {
@@ -193,12 +231,175 @@ export function listAllSpecs(workspaceDir, projectConfig) {
       results.push({ specDir, statePath, state });
     }
   }
-  return results;
+
+  return results.sort((a, b) =>
+    String(a.state?.specId || basename(a.specDir)).localeCompare(String(b.state?.specId || basename(b.specDir))),
+  );
+}
+
+export function nextSpecId(workspaceDir, projectConfig) {
+  const prefix = resolveIdPrefix(projectConfig);
+  const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
+  let maxNum = 0;
+  for (const spec of listAllSpecs(workspaceDir, projectConfig)) {
+    const match = String(spec.state?.specId || "").match(pattern);
+    if (match) {
+      maxNum = Math.max(maxNum, Number(match[1]));
+    }
+  }
+  return `${prefix}-${String(maxNum + 1).padStart(3, "0")}`;
+}
+
+export function resolveSpec(workspaceDir, projectConfig, ref) {
+  if (!ref || typeof ref !== "string") {
+    return null;
+  }
+  const needle = ref.trim().toLowerCase();
+  const absCandidate = resolve(workspaceDir, ref);
+  return (
+    listAllSpecs(workspaceDir, projectConfig).find((spec) => {
+      if (resolve(spec.specDir) === absCandidate) {
+        return true;
+      }
+      const id = String(spec.state?.specId || "").toLowerCase();
+      const slug = String(spec.state?.featureSlug || "").toLowerCase();
+      const folder = basename(spec.specDir).toLowerCase();
+      return id === needle || slug === needle || folder === needle;
+    }) || null
+  );
+}
+
+export function resolveFocusFilePath(workspaceDir) {
+  return join(workspaceDir, ".sdd", ".cache", "focus.json");
+}
+
+export function readFocusRegistry(workspaceDir) {
+  const raw = readJsonSafe(resolveFocusFilePath(workspaceDir), null);
+  if (!raw || typeof raw !== "object") {
+    return { cliDefault: null, byConversation: {} };
+  }
+  return {
+    cliDefault: raw.cliDefault && typeof raw.cliDefault === "object" ? raw.cliDefault : null,
+    byConversation:
+      raw.byConversation && typeof raw.byConversation === "object" ? raw.byConversation : {},
+  };
+}
+
+export function writeFocusRegistry(workspaceDir, registry) {
+  writeJsonSafe(resolveFocusFilePath(workspaceDir), registry);
+}
+
+export function setConversationFocus(
+  workspaceDir,
+  { conversationId = "", artifactDir = "", mode, specId = null, taskId = null, setCliDefault = true },
+) {
+  const entry = {
+    mode,
+    specId: specId || null,
+    taskId: taskId || null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const registry = readFocusRegistry(workspaceDir);
+  if (conversationId) {
+    registry.byConversation[conversationId] = entry;
+  }
+  if (setCliDefault !== false) {
+    registry.cliDefault = entry;
+  }
+  writeFocusRegistry(workspaceDir, registry);
+
+  if (artifactDir) {
+    writeJsonSafe(join(artifactDir, "scratch", ".sdd_focus.json"), {
+      conversationId,
+      ...entry,
+    });
+  }
+
+  return entry;
+}
+
+export function clearConversationFocus(workspaceDir, { conversationId = "", artifactDir = "" } = {}) {
+  const registry = readFocusRegistry(workspaceDir);
+  if (conversationId && registry.byConversation[conversationId]) {
+    delete registry.byConversation[conversationId];
+  } else if (!conversationId) {
+    registry.cliDefault = null;
+  }
+  writeFocusRegistry(workspaceDir, registry);
+
+  if (artifactDir) {
+    const focusPath = join(artifactDir, "scratch", ".sdd_focus.json");
+    if (existsSync(focusPath)) {
+      writeJsonSafe(focusPath, { mode: "unbound", clearedAt: new Date().toISOString() });
+    }
+  }
+}
+
+export function resolveConversationFocus(workspaceDir, projectConfig, { conversationId = "", artifactDir = "" } = {}) {
+  let rawEntry = null;
+  if (artifactDir) {
+    const localFocus = readJsonSafe(join(artifactDir, "scratch", ".sdd_focus.json"), null);
+    if (localFocus && typeof localFocus === "object" && localFocus.mode) {
+      rawEntry = localFocus;
+    }
+  }
+  if (!rawEntry && conversationId) {
+    const registry = readFocusRegistry(workspaceDir);
+    rawEntry = registry.byConversation[conversationId] || null;
+  }
+
+  if (!rawEntry || rawEntry.mode === "unbound") {
+    return { mode: "unbound", spec: null, specId: null, taskId: null };
+  }
+  if (rawEntry.mode === "adhoc") {
+    return { mode: "adhoc", spec: null, specId: null, taskId: null };
+  }
+  const targetId = rawEntry.specId || rawEntry.storyId;
+  if (targetId) {
+    const spec = resolveSpec(workspaceDir, projectConfig, targetId);
+    if (spec) {
+      return {
+        mode: "spec",
+        spec,
+        specId: spec.state.specId,
+        taskId: rawEntry.taskId || spec.state.activeTask || null,
+      };
+    }
+  }
+  return { mode: "unbound", spec: null, specId: null, taskId: null };
+}
+
+export function resolveCliTarget(workspaceDir, projectConfig, specFlag) {
+  if (typeof specFlag === "string" && specFlag.trim().length > 0) {
+    return resolveSpec(workspaceDir, projectConfig, specFlag);
+  }
+  const registry = readFocusRegistry(workspaceDir);
+  const focusedId = registry.cliDefault?.specId || registry.cliDefault?.storyId;
+  if (focusedId) {
+    const focused = resolveSpec(workspaceDir, projectConfig, focusedId);
+    if (focused) {
+      return focused;
+    }
+  }
+  const active = findActiveSpec(workspaceDir, projectConfig);
+  if (active) {
+    return active;
+  }
+  const all = listAllSpecs(workspaceDir, projectConfig);
+  if (all.length === 1) {
+    return all[0];
+  }
+  return null;
 }
 
 export function findActiveSpec(workspaceDir, projectConfig) {
   const specs = listAllSpecs(workspaceDir, projectConfig);
   return specs.find((item) => item.state?.active === true) || null;
+}
+
+export function resolveAdhocExpensePath(workspaceDir) {
+  return join(workspaceDir, ".sdd", ".cache", "adhoc-expense.json");
 }
 
 export function computeSpecHash(specDir) {
@@ -528,21 +729,29 @@ export function resolveBudgetFilePath(workspaceDir, projectConfig) {
 }
 
 export function loadBudgetConfig(workspaceDir, projectConfig) {
+  const fallbackDefaultUsd = Number(projectConfig?.budget?.defaultUsd ?? 20.0);
   const fallback = {
+    schemaVersion: 2,
     currency: "USD",
     defaults: {
-      budgetUsd: Number(projectConfig?.budget?.defaultUsd ?? 20.0),
+      budgetUsd: fallbackDefaultUsd,
+      taskSoftWarnUsd: 5.0,
       softWarnPct: Number(projectConfig?.budget?.softWarnPct ?? 75),
       hardStopPct: Number(projectConfig?.budget?.hardStopPct ?? 100),
       hardCapBypass: false,
     },
     global: {
-      maxTotalUsd: 400.0,
+      maxTotalUsd: 500.0,
       softWarnPct: 75,
       hardStopPct: 100,
       enforce: false,
     },
-    stories: {},
+    adhoc: {
+      trackSpend: true,
+      warnAtUsd: 10.0,
+      enforce: false,
+    },
+    specs: {},
   };
 
   if (!workspaceDir) {
@@ -556,12 +765,17 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
 
   const rawDefaults = raw.defaults && typeof raw.defaults === "object" ? raw.defaults : {};
   const rawGlobal = raw.global && typeof raw.global === "object" ? raw.global : {};
+  const rawAdhoc = raw.adhoc && typeof raw.adhoc === "object" ? raw.adhoc : {};
+  const rawSpecs = raw.specs && typeof raw.specs === "object" ? raw.specs : {};
   const rawStories = raw.stories && typeof raw.stories === "object" ? raw.stories : {};
+  const defaultUsd = Number(rawDefaults.budgetUsd ?? rawDefaults.storyBudgetUsd ?? fallback.defaults.budgetUsd);
 
   return {
+    schemaVersion: Number(raw.schemaVersion ?? 2),
     currency: typeof raw.currency === "string" ? raw.currency : fallback.currency,
     defaults: {
-      budgetUsd: Number(rawDefaults.budgetUsd ?? fallback.defaults.budgetUsd),
+      budgetUsd: defaultUsd,
+      taskSoftWarnUsd: Number(rawDefaults.taskSoftWarnUsd ?? fallback.defaults.taskSoftWarnUsd),
       softWarnPct: Number(rawDefaults.softWarnPct ?? fallback.defaults.softWarnPct),
       hardStopPct: Number(rawDefaults.hardStopPct ?? fallback.defaults.hardStopPct),
       hardCapBypass: Boolean(rawDefaults.hardCapBypass ?? fallback.defaults.hardCapBypass),
@@ -572,48 +786,144 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
       hardStopPct: Number(rawGlobal.hardStopPct ?? fallback.global.hardStopPct),
       enforce: Boolean(rawGlobal.enforce ?? fallback.global.enforce),
     },
-    stories: rawStories,
+    adhoc: {
+      trackSpend: rawAdhoc.trackSpend !== false,
+      warnAtUsd: Number(rawAdhoc.warnAtUsd ?? fallback.adhoc.warnAtUsd),
+      enforce: Boolean(rawAdhoc.enforce ?? fallback.adhoc.enforce),
+    },
+    specs: { ...rawStories, ...rawSpecs },
   };
 }
 
 export function resolveSpecBudget(workspaceDir, projectConfig, specId, state = null) {
   const budgetConfig = loadBudgetConfig(workspaceDir, projectConfig);
-  const story =
-    specId && budgetConfig.stories && typeof budgetConfig.stories[specId] === "object"
-      ? budgetConfig.stories[specId]
+  const entry =
+    specId && budgetConfig.specs && typeof budgetConfig.specs[specId] === "object"
+      ? budgetConfig.specs[specId]
       : {};
   const defaults = budgetConfig.defaults;
 
   const budgetUsd = Number(
-    story.budgetUsd ?? defaults.budgetUsd ?? state?.budgetUsd ?? projectConfig?.budget?.defaultUsd ?? 20.0,
+    entry.budgetUsd ?? defaults.budgetUsd ?? state?.budgetUsd ?? projectConfig?.budget?.defaultUsd ?? 20.0,
   );
   const softWarnPct = Number(
-    story.softWarnPct ?? defaults.softWarnPct ?? state?.softWarnPct ?? projectConfig?.budget?.softWarnPct ?? 75,
+    entry.softWarnPct ?? defaults.softWarnPct ?? state?.softWarnPct ?? projectConfig?.budget?.softWarnPct ?? 75,
   );
   const hardStopPct = Number(
-    story.hardStopPct ?? defaults.hardStopPct ?? state?.hardStopPct ?? projectConfig?.budget?.hardStopPct ?? 100,
+    entry.hardStopPct ?? defaults.hardStopPct ?? state?.hardStopPct ?? projectConfig?.budget?.hardStopPct ?? 100,
   );
   const hardCapBypass = Boolean(
-    story.hardCapBypass === true || state?.budgetHardCapBypass === true || defaults.hardCapBypass === true,
+    entry.hardCapBypass ?? state?.budgetHardCapBypass ?? defaults.hardCapBypass ?? false,
   );
+  const taskSoftWarnUsd = Number(entry.taskSoftWarnUsd ?? defaults.taskSoftWarnUsd ?? 5.0);
 
-  return { budgetUsd, softWarnPct, hardStopPct, hardCapBypass };
+  return { budgetUsd, softWarnPct, hardStopPct, hardCapBypass, taskSoftWarnUsd };
+}
+
+export function resolveAdhocBudget(workspaceDir, projectConfig) {
+  return loadBudgetConfig(workspaceDir, projectConfig).adhoc;
 }
 
 export function resolveGlobalBudget(workspaceDir, projectConfig) {
   return loadBudgetConfig(workspaceDir, projectConfig).global;
 }
 
-export function upsertStoryBudget(workspaceDir, projectConfig, specId, budgetUsd) {
+function readRawBudgetFile(workspaceDir, projectConfig) {
   const budgetPath = resolveBudgetFilePath(workspaceDir, projectConfig);
   const existing = readJsonSafe(budgetPath, null);
-  const base = existing && typeof existing === "object" ? existing : loadBudgetConfig(workspaceDir, projectConfig);
-  if (!base.stories || typeof base.stories !== "object") {
-    base.stories = {};
+  const normalized = loadBudgetConfig(workspaceDir, projectConfig);
+  const base =
+    existing && typeof existing === "object"
+      ? { ...existing }
+      : {
+          schemaVersion: 2,
+          currency: normalized.currency,
+          note: "Single source of truth for SDD budgets. Edit global, adhoc, defaults, or specs here — all SDD hooks and CLI commands read this file.",
+          defaults: normalized.defaults,
+          global: normalized.global,
+          adhoc: normalized.adhoc,
+          specs: {},
+        };
+  if (!base.defaults || typeof base.defaults !== "object") {
+    base.defaults = { ...normalized.defaults };
   }
-  const prev = base.stories[specId] && typeof base.stories[specId] === "object" ? base.stories[specId] : {};
-  base.stories[specId] = { ...prev, budgetUsd: Number(budgetUsd) };
+  if (!base.global || typeof base.global !== "object") {
+    base.global = { ...normalized.global };
+  }
+  if (!base.adhoc || typeof base.adhoc !== "object") {
+    base.adhoc = { ...normalized.adhoc };
+  }
+  if (!base.specs || typeof base.specs !== "object") {
+    base.specs = base.stories && typeof base.stories === "object" ? { ...base.stories } : {};
+  }
+  delete base.epics;
+  delete base.stories;
+  delete base.defaults.epicBudgetUsd;
+  delete base.defaults.storyBudgetUsd;
+  base.schemaVersion = 2;
+  return { budgetPath, base };
+}
+
+export function upsertSpecBudget(workspaceDir, projectConfig, specId, budgetUsd) {
+  const { budgetPath, base } = readRawBudgetFile(workspaceDir, projectConfig);
+  const prev = base.specs[specId] && typeof base.specs[specId] === "object" ? base.specs[specId] : {};
+  base.specs[specId] = { ...prev, budgetUsd: Number(budgetUsd) };
   writeJsonSafe(budgetPath, base);
+}
+
+export const upsertStoryBudget = upsertSpecBudget;
+
+export function setBudgetEntry(workspaceDir, projectConfig, target, amountUsd) {
+  const usd = Number(amountUsd);
+  if (!Number.isFinite(usd) || usd < 0) {
+    throw new Error(`Invalid budget amount "${amountUsd}". Must be a non-negative number.`);
+  }
+  const { budgetPath, base } = readRawBudgetFile(workspaceDir, projectConfig);
+  const key = String(target || "").trim();
+  const lower = key.toLowerCase();
+
+  if (lower === "global") {
+    base.global.maxTotalUsd = usd;
+    writeJsonSafe(budgetPath, base);
+    return { target: "global.maxTotalUsd", budgetUsd: usd };
+  }
+  if (lower === "default") {
+    base.defaults.budgetUsd = usd;
+    writeJsonSafe(budgetPath, base);
+    return { target: "defaults.budgetUsd", budgetUsd: usd };
+  }
+  if (lower === "adhoc") {
+    base.adhoc.warnAtUsd = usd;
+    writeJsonSafe(budgetPath, base);
+    return { target: "adhoc.warnAtUsd", budgetUsd: usd };
+  }
+
+  const spec = resolveSpec(workspaceDir, projectConfig, key);
+  const specKey = spec ? spec.state.specId : key;
+  const prev = base.specs[specKey] && typeof base.specs[specKey] === "object" ? base.specs[specKey] : {};
+  base.specs[specKey] = { ...prev, budgetUsd: usd };
+  writeJsonSafe(budgetPath, base);
+  return { target: `specs.${specKey}`, budgetUsd: usd };
+}
+
+export function setBudgetBypass(workspaceDir, projectConfig, targetId, enabled) {
+  const { budgetPath, base } = readRawBudgetFile(workspaceDir, projectConfig);
+  const flag = Boolean(enabled);
+
+  const spec = resolveSpec(workspaceDir, projectConfig, targetId);
+  if (spec) {
+    const prev =
+      base.specs[spec.state.specId] && typeof base.specs[spec.state.specId] === "object"
+        ? base.specs[spec.state.specId]
+        : {};
+    base.specs[spec.state.specId] = { ...prev, hardCapBypass: flag };
+    writeJsonSafe(budgetPath, base);
+    spec.state.budgetHardCapBypass = flag;
+    writeJsonSafe(spec.statePath, spec.state);
+    return { target: `specs.${spec.state.specId}`, hardCapBypass: flag };
+  }
+
+  throw new Error(`No spec found matching "${targetId}".`);
 }
 
 export function loadPricing(scriptsDir, projectConfig, workspaceDir = null) {
@@ -816,6 +1126,22 @@ export function renderExpenseMarkdown(report) {
     );
   }
 
+  if (Array.isArray(report.byTask) && report.byTask.length > 0) {
+    lines.push(
+      "",
+      "## Breakdown by Task",
+      "",
+      "| Task | Invocations | Tool Calls | Failed Tools | Cost (USD) | Share |",
+      "| :--- | ---: | ---: | ---: | ---: | ---: |",
+    );
+    for (const taskRow of report.byTask) {
+      const share = totalSpend > 0 ? (Number(taskRow.costUsd || 0) / totalSpend) * 100 : 0;
+      lines.push(
+        `| \`${taskRow.taskId}\` | ${taskRow.invocations ?? 0} | ${taskRow.toolCalls ?? 0} | ${taskRow.failedToolCalls ?? 0} | $${Number(taskRow.costUsd || 0).toFixed(4)} | ${share.toFixed(1)}% |`,
+      );
+    }
+  }
+
   if (subagents.length > 0) {
     lines.push(
       "",
@@ -848,6 +1174,29 @@ function escapeCsvCell(value) {
     return `"${str.replaceAll('"', '""')}"`;
   }
   return str;
+}
+
+export function removeExpenseLedgerCsvRow(workspaceDir, ledgerRelPath, specId) {
+  const ledgerPath = resolve(workspaceDir, ledgerRelPath || ".sdd/project/ledger.csv");
+  if (!existsSync(ledgerPath)) {
+    return false;
+  }
+  const existingLines = readFileSync(ledgerPath, "utf8")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (existingLines.length <= 1) {
+    return false;
+  }
+  const headerLine = existingLines[0];
+  const rows = existingLines.slice(1);
+  const prefix = `${escapeCsvCell(specId)},`;
+  const filteredRows = rows.filter((row) => !row.startsWith(prefix));
+  if (filteredRows.length === rows.length) {
+    return false;
+  }
+  writeFileSync(ledgerPath, `${[headerLine, ...filteredRows].join("\n")}\n`, "utf8");
+  return true;
 }
 
 export function upsertExpenseLedgerCsv(workspaceDir, ledgerRelPath, report) {
@@ -896,6 +1245,7 @@ export function upsertExpenseLedgerCsv(workspaceDir, ledgerRelPath, report) {
       : "",
     Number(totals.reworkCostUsd || 0).toFixed(6),
     Number(totals.subagentCostUsd || 0).toFixed(6),
+    report.scopeType || "spec",
   ]
     .map(escapeCsvCell)
     .join(",");
@@ -1519,6 +1869,9 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     .map(([k, v]) => `${k}: ${v}`)
     .join(", ");
 
+  const adhocReport = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
+  const adhocSpend = Number(adhocReport?.totals?.costUsd ?? 0);
+
   const lines = [
     `# SDD Dashboard — ${projectName}`,
     "",
@@ -1536,6 +1889,7 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     `| API Route Coverage | ${coverage.api.covered}/${coverage.api.total} (${coverage.api.coveragePct.toFixed(1)}%) |`,
     `| UI Page Coverage | ${coverage.pages.covered}/${coverage.pages.total} (${coverage.pages.coveragePct.toFixed(1)}%) |`,
     `| Tracked Agent Spend (${reportedSpecs} specs) | $${totalSpend.toFixed(4)} (avg $${avgSpend.toFixed(4)}/spec) |`,
+    `| Ad-hoc (Free-Form) Spend | $${adhocSpend.toFixed(4)} |`,
     `| Rework Overhead / Avg Cache Hit | $${totalRework.toFixed(4)} / ${avgCacheHit.toFixed(1)}% |`,
     "",
     "## Spec Status & Efficiency",
@@ -1634,37 +1988,94 @@ export function findUnresolvedClarifications(specDir) {
   return findings;
 }
 
-export function inspectTasksFile(specDir) {
+export function parseTasksFile(specDir) {
   const tasksPath = join(specDir, "tasks.md");
   if (!existsSync(tasksPath)) {
-    return { exists: false, total: 0, completed: 0, pending: 0, pendingItems: [] };
+    return { exists: false, total: 0, completed: 0, pending: 0, items: [], pendingItems: [] };
   }
 
   const lines = readFileSync(tasksPath, "utf8").split(/\r?\n/);
-  let total = 0;
-  let completed = 0;
+  const items = [];
   const pendingItems = [];
+  let completed = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const match = lines[i].match(TASK_CHECKBOX_RE);
     if (!match) {
       continue;
     }
-    total += 1;
-    if (match[1].toLowerCase() === "x") {
+    const done = match[1].toLowerCase() === "x";
+    const text = match[2].trim();
+    const idMatch = text.match(/^\*\*(T\d+)(?:\s*\[([^\]]+)\])?\*\*:\s*(.+)$/);
+    const idx = items.length + 1;
+    const item = {
+      id: idMatch ? idMatch[1] : `T${idx}`,
+      tag: idMatch?.[2]?.trim() || "",
+      title: idMatch ? idMatch[3].trim() : text,
+      done,
+      line: i + 1,
+      raw: text,
+    };
+    items.push(item);
+    if (done) {
       completed += 1;
     } else {
-      pendingItems.push({ line: i + 1, text: match[2].trim() });
+      pendingItems.push({ line: i + 1, text });
     }
   }
 
   return {
     exists: true,
-    total,
+    total: items.length,
     completed,
-    pending: total - completed,
+    pending: items.length - completed,
+    items,
     pendingItems,
   };
+}
+
+export function inspectTasksFile(specDir) {
+  return parseTasksFile(specDir);
+}
+
+export function setTaskDone(specDir, taskId, done) {
+  const tasksPath = join(specDir, "tasks.md");
+  if (!existsSync(tasksPath)) {
+    throw new Error(`No tasks.md found in ${specDir}`);
+  }
+  const parsed = parseTasksFile(specDir);
+  const needle = String(taskId || "").trim().toUpperCase();
+  const target = parsed.items.find((item) => item.id.toUpperCase() === needle);
+  if (!target) {
+    throw new Error(`Task "${taskId}" not found in ${tasksPath}`);
+  }
+  const lines = readFileSync(tasksPath, "utf8").split(/\r?\n/);
+  const mark = done ? "x" : " ";
+  lines[target.line - 1] = lines[target.line - 1].replace(/^(\s*[-*]\s+\[)[ xX](\])/, `$1${mark}$2`);
+  writeFileSync(tasksPath, lines.join("\n"), "utf8");
+  return { ...target, done: Boolean(done) };
+}
+
+export function appendTask(specDir, { tag = "", title }) {
+  const tasksPath = join(specDir, "tasks.md");
+  const cleanTitle = String(title || "").trim();
+  if (!cleanTitle) {
+    throw new Error("Task title is required.");
+  }
+  const parsed = parseTasksFile(specDir);
+  let maxNum = 0;
+  for (const item of parsed.items) {
+    const m = String(item.id).match(/^T(\d+)$/i);
+    if (m) {
+      maxNum = Math.max(maxNum, Number(m[1]));
+    }
+  }
+  const nextId = `T${maxNum + 1}`;
+  const label = tag ? `**${nextId} [${tag.trim()}]**: ${cleanTitle}` : `**${nextId}**: ${cleanTitle}`;
+  const line = `- [ ] ${label}`;
+  const existing = existsSync(tasksPath) ? readFileSync(tasksPath, "utf8").trimEnd() : "# Tasks\n";
+  writeFileSync(tasksPath, `${existing}\n${line}\n`, "utf8");
+  return { id: nextId, tag: tag.trim(), title: cleanTitle, done: false };
 }
 
 function listFilesShallow(dirPath) {
@@ -1729,9 +2140,6 @@ export function buildContextMap(workspaceDir, projectConfig) {
     (name) => !name.endsWith("/"),
   );
   const integrations = listFilesShallow(join(workspaceDir, "src", "integrations"));
-  const unitTests = listFilesRecursive(join(workspaceDir, ".sdd", "project", "unit")).filter((name) =>
-    /\.(test|spec)\.(ts|mts|js|mjs|py|cs|java)$|_test\.(go|rs|py)$|^test_.*\.py$/.test(name),
-  );
 
   return {
     generatedAt: new Date().toISOString(),
@@ -1745,7 +2153,6 @@ export function buildContextMap(workspaceDir, projectConfig) {
       services,
       repositories,
       integrations,
-      unitTests,
     },
   };
 }
@@ -1759,7 +2166,7 @@ export function renderContextMapMarkdown(contextMap) {
     ...(contextMap.languages?.length > 0 ? [`- **Languages**: ${formatLanguagesLabel(contextMap.languages)}`] : []),
     `- **Constitution**: ${contextMap.constitutionExists ? "`.sdd/project/constitution.md` (present)" : "Missing"}`,
     `- **Route Coverage**: ${coverage.covered}/${coverage.total} (${coverage.coveragePct.toFixed(1)}%) — ${coverage.api.total} API routes, ${coverage.pages.total} UI pages`,
-    `- **Specs**: ${specs.length} | **Schemas**: ${inventory.dbSchemas.length} | **Services**: ${inventory.services.length} | **Repositories**: ${inventory.repositories.length} | **Integrations**: ${inventory.integrations.length} | **SDD Unit Suites**: ${inventory.unitTests.length}`,
+    `- **Specs**: ${specs.length} | **Schemas**: ${inventory.dbSchemas.length} | **Services**: ${inventory.services.length} | **Repositories**: ${inventory.repositories.length} | **Integrations**: ${inventory.integrations.length}`,
     "",
     "## Spec Ownership Directory",
     "",
@@ -1807,7 +2214,6 @@ export function renderContextMapMarkdown(contextMap) {
   appendListSection("Domain Services (`src/services`)", inventory.services);
   appendListSection("Repositories (`src/repositories`)", inventory.repositories);
   appendListSection("Integrations (`src/integrations`)", inventory.integrations);
-  appendListSection("SDD Unit Test Suites (`.sdd/project/unit`)", inventory.unitTests);
 
   lines.push("");
   return lines.join("\n");

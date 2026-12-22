@@ -11,6 +11,7 @@ import {
 } from "../scripts/lib/presets.mjs";
 import {
   CURRENT_CONFIG_SCHEMA_VERSION,
+  deriveIdPrefix,
   LEDGER_HEADERS,
   readJsonSafe,
   writeJsonSafe,
@@ -30,15 +31,18 @@ Options:
                           Guard mode for protected paths (default: advisory)
   --protected <paths>     Comma-separated protected path prefixes
   --project-name <name>   Override projectName in .sdd/project/config.json
+  --prefix <PREFIX>       Project ID prefix for Specs (e.g., GK, CC, APP)
+  --discover              Run \`sdd discover --scan\` immediately after setup
+  --no-pkg-script         Do not add "sdd" script to target package.json
   -i, --interactive       3-question guided setup using detected defaults
   --force                 Overwrite existing starter files in .sdd/project/
   --upgrade-core          Refresh .sdd/core/ and .agent/plugins.json only
   -h, --help              Show this help message
 
 Examples:
-  node .sdd/core/installer/init.mjs
-  node .sdd/core/installer/init.mjs --lang ts,go
-  node .sdd/core/installer/init.mjs --lang python --mode strict
+  npx github:suhantudor/ssd-starter init
+  npx github:suhantudor/ssd-starter init --prefix APP --discover
+  node .sdd/core/installer/init.mjs --lang ts,go --mode strict
   node .sdd/core/installer/init.mjs --interactive
 `);
 }
@@ -49,6 +53,9 @@ function parseArgs(argv) {
     langRaw: null,
     adapter: null,
     projectName: null,
+    prefix: null,
+    discover: false,
+    noPkgScript: false,
     mode: "advisory",
     protectedPaths: ["src/"],
     protectedExplicit: false,
@@ -72,6 +79,13 @@ function parseArgs(argv) {
     } else if (token === "--project-name" && argv[i + 1]) {
       options.projectName = argv[i + 1];
       i += 1;
+    } else if (token === "--prefix" && argv[i + 1]) {
+      options.prefix = argv[i + 1].trim().toUpperCase();
+      i += 1;
+    } else if (token === "--discover") {
+      options.discover = true;
+    } else if (token === "--no-pkg-script") {
+      options.noPkgScript = true;
     } else if (token === "--mode" && argv[i + 1]) {
       options.mode = argv[i + 1] === "strict" ? "strict" : "advisory";
       i += 1;
@@ -319,6 +333,8 @@ async function main() {
   const projectDir = join(sddDir, "project");
   mkdirSync(join(projectDir, "specs"), { recursive: true });
 
+  const idPrefix = opts.prefix || deriveIdPrefix(projectName);
+
   const gitignorePath = join(sddDir, ".gitignore");
   if (!existsSync(gitignorePath) || opts.force) {
     writeFileSync(gitignorePath, ".cache/\n", "utf8");
@@ -347,8 +363,14 @@ async function main() {
       schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
       enabled: true,
       projectName,
+      idPrefix,
       languages,
+      specsDir: ".sdd/project/specs",
       budgetFile: ".sdd/project/budget.json",
+      ledgerFile: ".sdd/project/ledger.csv",
+      focus: {
+        requireConfirmation: true,
+      },
       guard: {
         mode,
         protectedPaths,
@@ -371,22 +393,45 @@ async function main() {
   const budgetPath = join(projectDir, "budget.json");
   if (!existsSync(budgetPath) || opts.force) {
     writeJsonSafe(budgetPath, {
+      schemaVersion: 2,
       currency: "USD",
-      note: "Single source of truth for SDD budgets. Edit defaults, global cap, or per-story overrides here — all SDD scripts (budget-gate.mjs, expense-tracker.mjs, sdd.mjs) read this file.",
+      note: "Single source of truth for SDD budgets. Edit global, adhoc, defaults, or specs here — all SDD hooks and CLI commands read this file.",
       defaults: {
         budgetUsd: 20.0,
+        taskSoftWarnUsd: 5.0,
         softWarnPct: 75,
         hardStopPct: 100,
         hardCapBypass: false,
       },
       global: {
-        maxTotalUsd: 200.0,
+        maxTotalUsd: 500.0,
         softWarnPct: 75,
         hardStopPct: 100,
         enforce: false,
       },
-      stories: {},
+      adhoc: {
+        trackSpend: true,
+        warnAtUsd: 10.0,
+        enforce: false,
+      },
+      specs: {},
     });
+  }
+
+  if (!opts.noPkgScript) {
+    const pkgPath = join(repoDir, "package.json");
+    if (existsSync(pkgPath)) {
+      const pkg = readJsonSafe(pkgPath, null);
+      if (pkg && typeof pkg === "object") {
+        if (!pkg.scripts || typeof pkg.scripts !== "object") {
+          pkg.scripts = {};
+        }
+        if (!pkg.scripts.sdd) {
+          pkg.scripts.sdd = "node .sdd/core/scripts/sdd.mjs";
+          writeJsonSafe(pkgPath, pkg);
+        }
+      }
+    }
   }
 
   if (adapter !== "none") {
@@ -404,14 +449,24 @@ async function main() {
 
   const lines = [
     `Initialized sdd-kit in ${sddDir}`,
-    `  Languages: ${languages.join(", ") || "unspecified"} | Adapter: ${adapter} | Mode: ${mode}`,
+    `  Prefix:    ${idPrefix} | Languages: ${languages.join(", ") || "unspecified"} | Adapter: ${adapter} | Mode: ${mode}`,
     `  Protected: ${protectedPaths.join(", ")}`,
     `  Verify:    ${conventions.verifyCommands.length > 0 ? conventions.verifyCommands.join(" ; ") : "(none configured)"}`,
+    `  Next:      node .sdd/core/scripts/sdd.mjs discover --scan`,
+    `  Next:      node .sdd/core/scripts/sdd.mjs explain`,
+    `  Next:      node .sdd/core/scripts/sdd.mjs budget`,
   ];
   for (const step of nextSteps) {
     lines.push(`  Next:      ${step}`);
   }
   process.stdout.write(`${lines.join("\n")}\n`);
+
+  if (opts.discover) {
+    const { spawnSync } = await import("node:child_process");
+    spawnSync(process.execPath, [join(repoDir, ".sdd", "core", "scripts", "sdd.mjs"), "discover", "--scan", "--dir", repoDir], {
+      stdio: "inherit",
+    });
+  }
 }
 
 await main();

@@ -66,7 +66,9 @@ function main() {
     const label = `${state.specId || basename(specDir)} (${basename(specDir)})`;
 
     if (!flags.allowActive && state.active === true) {
-      failures.push(`${label}: spec is still marked active=true (phase ${state.phase}). Finish and transition to DONE before merging.`);
+      failures.push(
+        `${label}: spec is still marked active=true (phase ${state.phase}). Finish and transition to DONE before merging.`,
+      );
     }
 
     const drift = checkSpecDrift(specDir, state);

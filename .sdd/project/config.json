@@ -1,19 +1,24 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "version": 1,
   "enabled": true,
   "projectName": "sdd-starter",
+  "idPrefix": "SDD",
   "languages": [
     "js"
   ],
   "specsDir": ".sdd/project/specs",
   "budgetFile": ".sdd/project/budget.json",
   "ledgerFile": ".sdd/project/ledger.csv",
+  "focus": {
+    "requireConfirmation": true
+  },
   "guard": {
     "mode": "advisory",
     "protectedPaths": [
       ".sdd/core/"
-    ]
+    ],
+    "strictPaths": []
   },
   "bdd": {
     "adapter": "none",

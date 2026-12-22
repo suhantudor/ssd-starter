@@ -2,7 +2,7 @@
 
 - **Status**: `SPEC` | `SCENARIOS` | `TESTS` | `BUILD` | `VERIFY` | `DONE`
 - **Owner**: `<Author / Agent>`
-- **Target Budget**: `\$5.00` (from `.sdd/project/config.json`)
+- **Target Budget**: From `.sdd/project/budget.json` (`specs.<ID>.budgetUsd` or `defaults.budgetUsd`)
 
 ## 1. Problem Statement & Goals
 
@@ -42,7 +42,6 @@ Describe the problem being solved.
 ## 5. Architecture & Implementation Plan
 
 List files/layers to create or modify according to `.sdd/project/config.json` `conventions`.
-- **Unit / Integration Tests**: Cover pure service, validation, mapper, and error-mapping logic with fast unit tests alongside BDD scenarios.
 
 ## 6. Gherkin Scenario Traceability
 

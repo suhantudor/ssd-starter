@@ -1,0 +1,208 @@
+# `sdd-kit` Commands Reference
+
+Complete reference of every user-facing `sdd-kit` CLI command, flag, example, and standalone script.
+
+An offline copy ships inside every installed repository at **[.sdd/core/COMMANDS.md](../.sdd/core/COMMANDS.md)** right next to the scripts.
+
+## Invocation
+
+Run any CLI command using one of:
+
+```bash
+node .sdd/core/scripts/sdd.mjs <command> [args] [flags]
+npm run sdd -- <command> [args] [flags]
+yarn sdd <command> [args] [flags]
+```
+
+You can also inspect live usage and examples in your terminal:
+
+```bash
+node .sdd/core/scripts/sdd.mjs help
+node .sdd/core/scripts/sdd.mjs help <command>
+node .sdd/core/scripts/sdd.mjs commands --json
+```
+
+---
+
+## 1. Installer & Core Maintenance
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/`, register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
+| `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
+| `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print the core upgrade command. |
+| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `COMMANDS.md`, and spec drift. |
+
+**Key flags (`init`)**:
+- `--lang <list>` — comma-separated languages (`ts,js,go,python,rust,java,csharp,ruby`)
+- `--adapter <name>` — BDD adapter (`playwright-bdd | vitest-cucumber | pytest-bdd | godog | none`)
+- `--prefix <PREFIX>` — project ID prefix for Specs (e.g., `APP`, `GK`, `CC`)
+- `--mode advisory|strict` — guard mode for protected paths (default: `advisory`)
+- `--discover` — run `sdd discover --scan` immediately after setup
+- `-i, --interactive` — guided 3-question setup using detected defaults
+
+**Examples**:
+
+```bash
+npx github:suhantudor/ssd-starter init --prefix APP --discover
+npx github:suhantudor/ssd-starter upgrade-core
+node .sdd/core/scripts/sdd.mjs upgrade
+node .sdd/core/scripts/sdd.mjs doctor
+```
+
+---
+
+## 2. Brownfield Discovery
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `discover --scan` | `sdd discover --scan [--json]` | Static scan (`$0` cost) of routes, schemas (Drizzle/Prisma), services, repositories, integrations, auth libs, and error codes → `.sdd/.cache/discovery-plan.json`. |
+| `discover --scaffold` | `sdd discover --scaffold [--force] [--json]` | Create `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, `scenarios/`), update `budget.json`, and regenerate `context-map.md`. |
+| `discover --enrich` | `sdd discover --enrich [--spec <ID>] [--json]` | Print per-spec source file briefs for `sdd-architect` enrichment. |
+| `discover --diff` | `sdd discover --diff [--json]` | Detect newly added uncovered routes and suggest owning domains. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs discover --scan
+node .sdd/core/scripts/sdd.mjs discover --scaffold
+node .sdd/core/scripts/sdd.mjs discover --enrich --spec APP-001
+node .sdd/core/scripts/sdd.mjs discover --diff
+```
+
+---
+
+## 3. Specs & Tasks
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces api,ui,...] [--force]` | Create a spec (auto-assigns `<PREFIX>-001` when ID is omitted) with `tasks.md` and requested scenario templates. |
+| `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
+| `task add` | `sdd task add [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task to `tasks.md`. |
+| `task start` | `sdd task start <T#> [--spec <ID>] [--conversation <id>]` | Mark `T#` active so token spend is attributed to `byTask[]`. |
+| `task done` | `sdd task done [<T#>] [--spec <ID>]` | Check off `T#` in `tasks.md` and clear `activeTask`. |
+
+Supported `--surfaces`: `api`, `ui`, `flows`, `webhooks`, `security`, `integrations`, `cli`, `a11y`, `seo`.
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs new checkout --surfaces api,ui,flows
+node .sdd/core/scripts/sdd.mjs new APP-001 checkout --title "Checkout" --budget 25 --surfaces api,ui
+node .sdd/core/scripts/sdd.mjs task add --tag API "Add checkout route"
+node .sdd/core/scripts/sdd.mjs task start T1
+node .sdd/core/scripts/sdd.mjs task done T1
+```
+
+---
+
+## 4. Spec Lifecycle & Verification
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."]` | Reopen a `DONE` spec into `SPEC`, append a numbered entry to `changes.md`, preserve `previousApprovedHash`, and auto-bind the current session. |
+| `approve` | `sdd approve [--spec <ID-or-dir>]` | Enforce Clarify Gate (zero `[NEEDS CLARIFICATION]` markers), set `approved: true`, and compute SHA-256 `approvedHash`. |
+| `phase` | `sdd phase <SPEC\|SCENARIOS\|TESTS\|BUILD\|VERIFY\|DONE> [--spec <ID-or-dir>] [--run-checks] [--skip-verification]` | Transition lifecycle phase and write `verification.json` on `DONE`. |
+| `status` | `sdd status [--spec <ID-or-dir>]` | Show active/specified spec status, phase, routing tier, drift, tasks, scenarios, and spend. |
+| `audit` | `sdd audit [--spec <ID-or-dir>]` | Validate Clarify Gate, scope/`@spec` tags, negative contracts, task completion, drift, and execution coverage. |
+| `verify` | `sdd verify [--spec <ID-or-dir> \| --all] [--run-checks] [--json]` | Write immutable `verification.json` evidence snapshot (git commit, drift, scenario counts, optional `verifyCommands`). |
+| `pr-summary` | `sdd pr-summary [--spec <ID-or-dir>]` | Print a PR-ready Markdown summary. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs change APP-001 --title "Add refund flow" --reason "Support partial refunds"
+node .sdd/core/scripts/sdd.mjs approve
+node .sdd/core/scripts/sdd.mjs phase BUILD
+node .sdd/core/scripts/sdd.mjs status
+node .sdd/core/scripts/sdd.mjs audit
+node .sdd/core/scripts/sdd.mjs verify --run-checks
+node .sdd/core/scripts/sdd.mjs phase DONE --run-checks
+node .sdd/core/scripts/sdd.mjs pr-summary
+```
+
+---
+
+## 5. Understanding & Navigation
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `explain` | `sdd explain [ID \| /route \| file] [--json]` | Explain project overview, a specific spec, or reverse-lookup which spec owns a route or source file. |
+| `tree` | `sdd tree [--budget] [--tasks] [--json]` | Print ASCII tree of Project → Specs → Tasks with optional spend and checklist items. |
+| `search` | `sdd search <query> [--json]` | Search specs, `spec.md`, and `tasks.md` for a keyword, ID, or route. |
+| `coverage` | `sdd coverage [--fail-under <pct>] [--include-spec-md] [--include-dev] [--json]` | Check discovered API/UI route coverage across `scenarios/*.feature`. |
+| `dashboard` | `sdd dashboard [--out <path> \| --stdout]` | Generate `.sdd/project/dashboard.md` with specs, route coverage, ad-hoc spend, and efficiency insights. |
+| `context` | `sdd context [--out <path> \| --stdout]` | Generate `.sdd/project/context-map.md` mapping specs, routes, schemas, services, and repositories. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs explain
+node .sdd/core/scripts/sdd.mjs explain APP-001
+node .sdd/core/scripts/sdd.mjs explain /api/plans
+node .sdd/core/scripts/sdd.mjs tree --budget --tasks
+node .sdd/core/scripts/sdd.mjs search checkout
+node .sdd/core/scripts/sdd.mjs coverage --fail-under 90
+node .sdd/core/scripts/sdd.mjs dashboard
+node .sdd/core/scripts/sdd.mjs context
+```
+
+---
+
+## 6. Budgets & Spend Tracking
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `budget` | `sdd budget [show] [--json]` | Display Global, Ad-hoc, Default, and Spec budgets with progress bars. |
+| `budget set` | `sdd budget set <global\|default\|adhoc\|SPEC-ID> <usd>` | Update `.sdd/project/budget.json` safely. |
+| `budget report` | `sdd budget report [SPEC-ID\|adhoc] [--json]` | Show spend by phase, task, model, subagents, rework, cache hit %, and efficiency hints. |
+| `budget bypass` | `sdd budget bypass <SPEC-ID> <on\|off>` | Toggle `hardCapBypass` for a spec. |
+| `budget reset-adhoc` | `sdd budget reset-adhoc` | Reset `.sdd/.cache/adhoc-expense.json`. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs budget
+node .sdd/core/scripts/sdd.mjs budget set APP-001 50
+node .sdd/core/scripts/sdd.mjs budget set default 25
+node .sdd/core/scripts/sdd.mjs budget report APP-001
+node .sdd/core/scripts/sdd.mjs budget bypass APP-001 on
+node .sdd/core/scripts/sdd.mjs budget reset-adhoc
+```
+
+---
+
+## 7. Help & Introspection
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `help` | `sdd help [command]` | Show all available commands or detailed help and examples for one command. |
+| `commands` | `sdd commands [--json]` | Output the full command catalog as text or JSON. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs help
+node .sdd/core/scripts/sdd.mjs help budget
+node .sdd/core/scripts/sdd.mjs commands --json
+```
+
+---
+
+## 8. Standalone Scripts in `.sdd/core/scripts/`
+
+| Script | Syntax | Purpose |
+| :--- | :--- | :--- |
+| `ci-check.mjs` | `node .sdd/core/scripts/ci-check.mjs [--allow-active] [--max-budget <usd>] [--require-verified] [--min-coverage <pct>]` | CI gate validating active state, drift, Clarify Gate, tags, verification, and coverage. |
+| `expense-tracker.mjs` | `node .sdd/core/scripts/expense-tracker.mjs --transcript <file.jsonl> --spec <ID-or-path> [--task <T#>]` | Manual/offline transcript cost calculation for a spec. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/ci-check.mjs --require-verified --min-coverage 100
+node .sdd/core/scripts/expense-tracker.mjs --transcript transcript.jsonl --spec APP-001 --task T1
+```
+
+---
+
+> **Note**: Per-conversation session binding (`.sdd/.cache/focus.json`) is managed automatically by the agent and hooks after confirming spec relevance in chat — it is not a user-facing CLI workflow.

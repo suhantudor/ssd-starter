@@ -12,7 +12,11 @@ import {
   readJsonSafe,
   readStdinJson,
   renderExpenseMarkdown,
+  resolveAdhocBudget,
+  resolveAdhocExpensePath,
+  resolveConversationFocus,
   resolveModelRate,
+  resolveSpec,
   resolveSpecBudget,
   resolveWorkspaceDir,
   roundUsd,
@@ -35,6 +39,9 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === "--workspace" && argv[i + 1]) {
       args.workspace = argv[i + 1];
+      i += 1;
+    } else if (token === "--task" && argv[i + 1]) {
+      args.task = argv[i + 1];
       i += 1;
     }
   }
@@ -61,9 +68,18 @@ function readTranscriptEntries(transcriptPath) {
   return entries;
 }
 
-function createEmptyReport({ specId, featureSlug, status, budgetUsd, softWarnPct, hardStopPct }) {
+function createEmptyReport({
+  specId,
+  featureSlug,
+  status,
+  budgetUsd,
+  softWarnPct,
+  hardStopPct,
+  scopeType = "spec",
+}) {
   return {
-    schemaVersion: "1.1.0",
+    schemaVersion: "2.0.0",
+    scopeType,
     specId,
     featureSlug,
     status,
@@ -93,6 +109,7 @@ function createEmptyReport({ specId, featureSlug, status, budgetUsd, softWarnPct
       costUsd: 0,
     },
     byPhase: [],
+    byTask: [],
     byModel: [],
     subagents: [],
     scenarioMetrics: {
@@ -110,32 +127,71 @@ function createEmptyReport({ specId, featureSlug, status, budgetUsd, softWarnPct
   };
 }
 
+const SUBAGENT_CREATED_MARKER = "Created the following subagent:";
+const SUBAGENT_CONV_ID_RE = /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|conv-[a-zA-Z0-9_-]+)"/g;
+
 function discoverChildIdsFromEntries(entries, selfConvId, brainRoot) {
   if (!(brainRoot && existsSync(brainRoot))) {
     return [];
   }
   const found = new Set();
-  for (const entry of entries) {
-    const serialized = JSON.stringify(entry);
-    const matches = serialized.match(CHILD_ID_RE);
-    if (!matches) {
-      continue;
+  const maybeAdd = (candidate) => {
+    if (!candidate || candidate === selfConvId) {
+      return;
     }
-    for (const candidate of matches) {
-      if (candidate === selfConvId) {
-        continue;
+    const childTranscript = join(brainRoot, candidate, ".system_generated", "logs", "transcript.jsonl");
+    if (existsSync(childTranscript)) {
+      found.add(candidate);
+    }
+  };
+
+  for (const entry of entries) {
+    if (Array.isArray(entry.tool_calls)) {
+      for (const tc of entry.tool_calls) {
+        if (!(tc && typeof tc === "object")) {
+          continue;
+        }
+        const name = String(tc.name || "");
+        if (!name.includes("invoke_subagent")) {
+          continue;
+        }
+        maybeAdd(tc.conversationId);
+        maybeAdd(tc.result?.conversationId);
+        maybeAdd(tc.output?.conversationId);
+        const matches = JSON.stringify(tc).match(CHILD_ID_RE);
+        if (matches) {
+          for (const candidate of matches) {
+            maybeAdd(candidate);
+          }
+        }
       }
-      const childTranscript = join(brainRoot, candidate, ".system_generated", "logs", "transcript.jsonl");
-      if (existsSync(childTranscript)) {
-        found.add(candidate);
+    }
+
+    if (typeof entry.content === "string") {
+      const markerIdx = entry.content.indexOf(SUBAGENT_CREATED_MARKER);
+      if (markerIdx !== -1) {
+        const sub = entry.content.slice(markerIdx);
+        for (const match of sub.matchAll(SUBAGENT_CONV_ID_RE)) {
+          maybeAdd(match[1]);
+        }
       }
     }
   }
   return Array.from(found);
 }
 
-function accumulateStepsIntoReport(report, entries, phase, pricing, conversationId, cursorState, isSubagent) {
+function accumulateStepsIntoReport(
+  report,
+  entries,
+  phase,
+  taskId,
+  pricing,
+  conversationId,
+  cursorState,
+  isSubagent,
+) {
   const phaseMap = new Map((report.byPhase || []).map((row) => [row.phase, { ...row }]));
+  const taskMap = new Map((report.byTask || []).map((row) => [row.taskId, { ...row }]));
   const modelMap = new Map((report.byModel || []).map((row) => [row.model, { ...row }]));
   const subagentMap = new Map((report.subagents || []).map((row) => [row.conversationId, { ...row }]));
   const convSet = new Set(report.conversationIds || []);
@@ -145,6 +201,7 @@ function accumulateStepsIntoReport(report, entries, phase, pricing, conversation
 
   let lastTsMs = typeof cursorState.lastTsMs === "number" ? cursorState.lastTsMs : Number.NaN;
   let pendingRework = Boolean(cursorState.pendingRework);
+  const effectiveTaskId = taskId || "UNASSIGNED";
 
   for (const entry of entries) {
     const stepTsMs = entry.created_at ? Date.parse(entry.created_at) : Number.NaN;
@@ -170,6 +227,17 @@ function accumulateStepsIntoReport(report, entries, phase, pricing, conversation
     phaseRow.durationSeconds += deltaSeconds;
     report.totals.wallClockSeconds += deltaSeconds;
 
+    const taskRow = taskMap.get(effectiveTaskId) || {
+      taskId: effectiveTaskId,
+      invocations: 0,
+      toolCalls: 0,
+      failedToolCalls: 0,
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+    };
+
     let subRow = null;
     if (isSubagent && conversationId) {
       subRow = subagentMap.get(conversationId) || {
@@ -187,6 +255,7 @@ function accumulateStepsIntoReport(report, entries, phase, pricing, conversation
     if (typeof entry.exit_code === "number" && entry.exit_code !== 0) {
       report.totals.failedToolCalls += 1;
       phaseRow.failedToolCalls += 1;
+      taskRow.failedToolCalls += 1;
       if (subRow) {
         subRow.failedToolCalls += 1;
       }
@@ -226,6 +295,13 @@ function accumulateStepsIntoReport(report, entries, phase, pricing, conversation
       phaseRow.outputTokens += outputTokens;
       phaseRow.costUsd = roundUsd(phaseRow.costUsd + stepCost);
 
+      taskRow.invocations += 1;
+      taskRow.toolCalls += toolCalls;
+      taskRow.inputTokens += inputTokens;
+      taskRow.cacheReadTokens += cacheReadTokens;
+      taskRow.outputTokens += outputTokens;
+      taskRow.costUsd = roundUsd(taskRow.costUsd + stepCost);
+
       const modelRow = modelMap.get(entry.model) || {
         model: entry.model,
         pricingSource,
@@ -256,10 +332,12 @@ function accumulateStepsIntoReport(report, entries, phase, pricing, conversation
       subagentMap.set(conversationId, subRow);
     }
     phaseMap.set(phase, phaseRow);
+    taskMap.set(effectiveTaskId, taskRow);
   }
 
   report.conversationIds = Array.from(convSet);
   report.byPhase = Array.from(phaseMap.values());
+  report.byTask = Array.from(taskMap.values());
   report.byModel = Array.from(modelMap.values());
   report.subagents = Array.from(subagentMap.values());
   report.generatedAt = new Date().toISOString();
@@ -280,6 +358,7 @@ function processTranscriptRecursive({
   brainRoot,
   report,
   phase,
+  taskId,
   pricing,
   cursors,
   isSubagent,
@@ -290,11 +369,19 @@ function processTranscriptRecursive({
   }
   visited.add(conversationId);
 
-  const convCursor = cursors[conversationId] || { lastStepIndex: -1, lastTsMs: null, pendingRework: false };
+  const convCursor = cursors[conversationId] || {
+    lastStepIndex: -1,
+    lastEntryCount: 0,
+    lastTsMs: null,
+    pendingRework: false,
+  };
   const allEntries = readTranscriptEntries(transcriptPath);
-  const newEntries = allEntries.filter(
-    (entry) => typeof entry.step_index === "number" && entry.step_index > convCursor.lastStepIndex,
-  );
+  const newEntries =
+    typeof convCursor.lastEntryCount === "number"
+      ? allEntries.slice(allEntries.length >= convCursor.lastEntryCount ? convCursor.lastEntryCount : 0)
+      : allEntries.filter(
+          (entry) => typeof entry.step_index === "number" && entry.step_index > convCursor.lastStepIndex,
+        );
 
   let changed = false;
   if (newEntries.length > 0) {
@@ -302,18 +389,29 @@ function processTranscriptRecursive({
       report,
       newEntries,
       phase,
+      taskId,
       pricing,
       conversationId,
       convCursor,
       isSubagent,
     );
-    const maxStepIndex = Math.max(...newEntries.map((entry) => entry.step_index));
+    const numericSteps = newEntries
+      .map((entry) => entry.step_index)
+      .filter((step) => typeof step === "number");
+    const maxStepIndex =
+      numericSteps.length > 0 ? Math.max(convCursor.lastStepIndex ?? -1, ...numericSteps) : convCursor.lastStepIndex ?? -1;
     cursors[conversationId] = {
       lastStepIndex: maxStepIndex,
+      lastEntryCount: allEntries.length,
       lastTsMs: nextCursor.lastTsMs,
       pendingRework: nextCursor.pendingRework,
     };
     changed = true;
+  } else if (typeof convCursor.lastEntryCount !== "number") {
+    cursors[conversationId] = {
+      ...convCursor,
+      lastEntryCount: allEntries.length,
+    };
   }
 
   const childIds = discoverChildIdsFromEntries(allEntries, conversationId, brainRoot);
@@ -325,6 +423,7 @@ function processTranscriptRecursive({
       brainRoot,
       report,
       phase,
+      taskId,
       pricing,
       cursors,
       isSubagent: true,
@@ -353,7 +452,7 @@ function finalizeDerivedMetrics(report, specDir, workspaceDir, projectConfig, pr
     report.budget.status = "within_budget";
   }
 
-  if (specDir) {
+  if (specDir && report.scopeType === "spec") {
     const allowedScopes = Array.isArray(projectConfig?.bdd?.scopes) ? projectConfig.bdd.scopes : [];
     const featureSummary = inspectFeatureFiles(specDir, allowedScopes, report.specId);
     const pwResults = parsePlaywrightResults(workspaceDir, projectConfig, report.specId, specDir);
@@ -392,7 +491,6 @@ function resolveBrainRootFromTranscript(transcriptPath) {
   if (!transcriptPath) {
     return "";
   }
-  // Expected shape: <brainRoot>/<conversationId>/.system_generated/logs/transcript.jsonl
   const candidate = resolve(dirname(transcriptPath), "..", "..", "..");
   return existsSync(candidate) ? candidate : "";
 }
@@ -401,12 +499,13 @@ function runCli(cliArgs) {
   const workspaceDir = cliArgs.workspace ? resolve(cliArgs.workspace) : process.cwd();
   const projectConfig = loadProjectConfig(workspaceDir);
   const pricing = loadPricing(import.meta.dirname, projectConfig, workspaceDir);
-  const specDir = cliArgs.spec
-    ? resolve(workspaceDir, cliArgs.spec)
-    : findActiveSpec(workspaceDir, projectConfig)?.specDir;
+  const resolvedSpec = cliArgs.spec
+    ? resolveSpec(workspaceDir, projectConfig, cliArgs.spec)
+    : findActiveSpec(workspaceDir, projectConfig);
+  const specDir = resolvedSpec?.specDir || (cliArgs.spec ? resolve(workspaceDir, cliArgs.spec) : "");
 
   if (!(specDir && existsSync(specDir))) {
-    throw new Error("Could not resolve spec directory. Pass --spec .sdd/project/specs/<ID>-<slug> or activate a spec.");
+    throw new Error("Could not resolve spec directory. Pass --spec <ID-or-path> or focus/activate a spec.");
   }
 
   const state = readJsonSafe(join(specDir, "state.json"), {});
@@ -421,6 +520,7 @@ function runCli(cliArgs) {
     budgetUsd: resolvedBudget.budgetUsd,
     softWarnPct: resolvedBudget.softWarnPct,
     hardStopPct: resolvedBudget.hardStopPct,
+    scopeType: "spec",
   });
 
   const cursors = {};
@@ -430,6 +530,7 @@ function runCli(cliArgs) {
     brainRoot,
     report,
     phase: state.phase || "SPEC",
+    taskId: cliArgs.task || state.activeTask || "UNASSIGNED",
     pricing,
     cursors,
     isSubagent: false,
@@ -473,61 +574,91 @@ function runHook() {
   const cursorPath = artifactDir ? join(artifactDir, "scratch", ".expense_cursor.json") : "";
   const cursors = cursorPath ? readJsonSafe(cursorPath, {}) : {};
 
-  const activeSpec = findActiveSpec(workspaceDir, projectConfig);
-  let targetReportPath = "";
-  if (activeSpec) {
-    targetReportPath = join(activeSpec.specDir, "expense-report.json");
-  } else if (artifactDir) {
-    targetReportPath = join(artifactDir, "scratch", "expense-report.json");
-  }
+  const focus = resolveConversationFocus(workspaceDir, projectConfig, { conversationId, artifactDir });
 
-  if (!targetReportPath) {
-    process.stdout.write(`${stopOutput}\n`);
-    return;
-  }
+  if (focus.mode === "spec" && focus.spec) {
+    const { specDir, state } = focus.spec;
+    const targetReportPath = join(specDir, "expense-report.json");
+    const resolvedBudget = resolveSpecBudget(workspaceDir, projectConfig, state.specId, state);
+    const report =
+      readJsonSafe(targetReportPath, null) ||
+      createEmptyReport({
+        specId: state.specId,
+        featureSlug: state.featureSlug,
+        status: state.phase || "SPEC",
+        budgetUsd: resolvedBudget.budgetUsd,
+        softWarnPct: resolvedBudget.softWarnPct,
+        hardStopPct: resolvedBudget.hardStopPct,
+        scopeType: "spec",
+      });
 
-  const state = activeSpec?.state || {};
-  const resolvedBudget = resolveSpecBudget(workspaceDir, projectConfig, state.specId, state);
-  const existingReport = readJsonSafe(targetReportPath, null);
-  const report =
-    existingReport ||
-    createEmptyReport({
-      specId: state.specId || "UNASSIGNED",
-      featureSlug: state.featureSlug || "session",
-      status: state.phase || "UNASSIGNED",
-      budgetUsd: resolvedBudget.budgetUsd,
-      softWarnPct: resolvedBudget.softWarnPct,
-      hardStopPct: resolvedBudget.hardStopPct,
+    report.scopeType = "spec";
+    report.status = state.phase || report.status;
+    report.budget.limitUsd = resolvedBudget.budgetUsd;
+    report.budget.softWarnPct = resolvedBudget.softWarnPct;
+    report.budget.hardStopPct = resolvedBudget.hardStopPct;
+
+    const changed = processTranscriptRecursive({
+      transcriptPath,
+      conversationId,
+      brainRoot,
+      report,
+      phase: state.phase || "SPEC",
+      taskId: focus.taskId || state.activeTask || "UNASSIGNED",
+      pricing,
+      cursors,
+      isSubagent: false,
+      visited: new Set(),
     });
 
-  report.status = state.phase || report.status;
-  report.budget.limitUsd = resolvedBudget.budgetUsd;
-  report.budget.softWarnPct = resolvedBudget.softWarnPct;
-  report.budget.hardStopPct = resolvedBudget.hardStopPct;
-
-  const changed = processTranscriptRecursive({
-    transcriptPath,
-    conversationId,
-    brainRoot,
-    report,
-    phase: state.phase || "UNASSIGNED",
-    pricing,
-    cursors,
-    isSubagent: false,
-    visited: new Set(),
-  });
-
-  if (changed || (activeSpec && hookEventName === "Stop" && existsSync(targetReportPath))) {
-    finalizeDerivedMetrics(report, activeSpec?.specDir || null, workspaceDir, projectConfig, pricing);
-    writeJsonSafe(targetReportPath, report);
-
-    if (activeSpec) {
-      writeFileSync(join(activeSpec.specDir, "expense-report.md"), renderExpenseMarkdown(report), "utf8");
+    if (changed || (hookEventName === "Stop" && existsSync(targetReportPath))) {
+      finalizeDerivedMetrics(report, specDir, workspaceDir, projectConfig, pricing);
+      writeJsonSafe(targetReportPath, report);
+      writeFileSync(join(specDir, "expense-report.md"), renderExpenseMarkdown(report), "utf8");
       upsertExpenseLedgerCsv(workspaceDir, projectConfig.ledgerFile, report);
+      if (cursorPath) {
+        writeJsonSafe(cursorPath, cursors);
+      }
     }
+  } else {
+    const adhocBudget = resolveAdhocBudget(workspaceDir, projectConfig);
+    if (adhocBudget.trackSpend !== false) {
+      const adhocPath = resolveAdhocExpensePath(workspaceDir);
+      const adhocReport =
+        readJsonSafe(adhocPath, null) ||
+        createEmptyReport({
+          specId: "ADHOC",
+          featureSlug: "free-form-sessions",
+          status: "ADHOC",
+          budgetUsd: adhocBudget.warnAtUsd,
+          softWarnPct: 75,
+          hardStopPct: 100,
+          scopeType: "adhoc",
+        });
+      adhocReport.budget.limitUsd = adhocBudget.warnAtUsd;
+      adhocReport.scopeType = "adhoc";
 
-    if (cursorPath) {
-      writeJsonSafe(cursorPath, cursors);
+      const changed = processTranscriptRecursive({
+        transcriptPath,
+        conversationId,
+        brainRoot,
+        report: adhocReport,
+        phase: "ADHOC",
+        taskId: "FREE_FORM",
+        pricing,
+        cursors,
+        isSubagent: false,
+        visited: new Set(),
+      });
+
+      if (changed) {
+        finalizeDerivedMetrics(adhocReport, null, workspaceDir, projectConfig, pricing);
+        writeJsonSafe(adhocPath, adhocReport);
+        upsertExpenseLedgerCsv(workspaceDir, projectConfig.ledgerFile, adhocReport);
+        if (cursorPath) {
+          writeJsonSafe(cursorPath, cursors);
+        }
+      }
     }
   }
 

@@ -2,12 +2,14 @@ import { existsSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import {
-  findActiveSpec,
   listAllSpecs,
   loadProjectConfig,
   readJsonSafe,
   readStdinJson,
+  resolveAdhocBudget,
+  resolveAdhocExpensePath,
   resolveBudgetFilePath,
+  resolveConversationFocus,
   resolveGlobalBudget,
   resolveSpecBudget,
   resolveWorkspaceDir,
@@ -18,7 +20,30 @@ function formatAdvisoryMessage(advisory) {
   if (advisory.reason === "spec_drift") {
     return `SDD Kit Spec Drift Advisory (${advisory.specId}): spec.md or scenarios/*.feature changed after approval while editing "${advisory.targetPath}". Review changes and re-run "sdd approve" (advisory mode — continuing).`;
   }
-  return `SDD Kit Advisory: "${advisory.targetPath}" was edited while spec state is ${advisory.specId} (${advisory.phase}). For feature work, draft & approve .sdd/project/specs/<ID>-<slug>/spec.md + Gherkin scenarios first (advisory mode — continuing).`;
+  if (advisory.reason === "unfocused_edit") {
+    return `SDD Kit Advisory: "${advisory.targetPath}" was edited while this conversation is in Free-Form mode. If this work belongs to a project spec, ask the user to confirm and bind this session internally (\`sdd focus <ID> --conversation ${advisory.conversationId || "<id>"}\`), or silently mark it ad-hoc (\`sdd focus --adhoc --conversation ${advisory.conversationId || "<id>"}\`) (advisory mode — continuing).`;
+  }
+  return `SDD Kit Advisory: "${advisory.targetPath}" was edited while focused spec ${advisory.specId} (${advisory.phase}) is unapproved. Draft & approve spec.md + Gherkin scenarios first (advisory mode — continuing).`;
+}
+
+function formatFocusPromptMessage(conversationId, specs) {
+  const openSpecs = specs.filter((s) => String(s.state?.phase || "").toUpperCase() !== "DONE").slice(0, 6);
+  const convFlag = conversationId ? ` --conversation ${conversationId}` : "";
+  const hint = openSpecs.length > 0
+    ? ` In-progress specs: ${openSpecs.map((s) => `${s.state.specId} (${s.state.phase})`).join(", ")}.`
+    : "";
+  return `SDD Focus Check: This conversation starts in Free-Form mode (no spec budget enforced).${hint} Decide whether the user's request relates to an existing or new project spec. If it does, ask the user to confirm before substantial edits and bind this session internally (\`node .sdd/core/scripts/sdd.mjs focus <ID>${convFlag}\`, or via \`sdd new\` / \`sdd change\` / \`sdd task start\`). If the request is unrelated or ad-hoc, do not ask — stay in Free-Form mode (or silently run \`node .sdd/core/scripts/sdd.mjs focus --adhoc${convFlag}\`).`;
+}
+
+function computeGlobalSpent(workspaceDir, projectConfig) {
+  let totalSpentUsd = 0;
+  for (const spec of listAllSpecs(workspaceDir, projectConfig)) {
+    const specReport = readJsonSafe(join(spec.specDir, "expense-report.json"), null);
+    totalSpentUsd += Number(specReport?.totals?.costUsd ?? 0);
+  }
+  const adhocReport = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
+  totalSpentUsd += Number(adhocReport?.totals?.costUsd ?? 0);
+  return totalSpentUsd;
 }
 
 function main() {
@@ -65,14 +90,52 @@ function main() {
     }
   }
 
-  const activeSpec = findActiveSpec(workspaceDir, projectConfig);
+  const focus = resolveConversationFocus(workspaceDir, projectConfig, { conversationId, artifactDir });
   const budgetFileRel = projectConfig.budgetFile || ".sdd/project/budget.json";
-  if (activeSpec) {
-    const { specDir, state } = activeSpec;
-    const reportPath = join(specDir, "expense-report.json");
-    const report = readJsonSafe(reportPath, null);
+  const allSpecs = listAllSpecs(workspaceDir, projectConfig);
 
-    const { budgetUsd, softWarnPct, hardStopPct, hardCapBypass } = resolveSpecBudget(
+  if (focus.mode === "unbound") {
+    const requireConfirmation = projectConfig.focus?.requireConfirmation !== false;
+    if (requireConfirmation && allSpecs.length > 0 && !convState.focusPrompted) {
+      convState.focusPrompted = new Date().toISOString();
+      injectSteps.push({
+        systemMessage: {
+          systemMessage: formatFocusPromptMessage(conversationId, allSpecs),
+        },
+      });
+    }
+  }
+
+  if (focus.mode !== "spec") {
+    const adhocBudget = resolveAdhocBudget(workspaceDir, projectConfig);
+    if (adhocBudget.trackSpend !== false && adhocBudget.warnAtUsd > 0) {
+      const adhocReport = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
+      const adhocSpent = Number(adhocReport?.totals?.costUsd ?? 0);
+      if (adhocSpent >= adhocBudget.warnAtUsd) {
+        if (adhocBudget.enforce) {
+          terminationBehavior = "terminate";
+          injectSteps.push({
+            errorMessage: {
+              userMessage: `SDD Kit ad-hoc spend cap reached ($${adhocSpent.toFixed(4)} / $${adhocBudget.warnAtUsd.toFixed(2)}). Increase adhoc.warnAtUsd or set adhoc.enforce: false in ${budgetFileRel}.`,
+            },
+          });
+        } else {
+          const adhocWarnKey = `adhoc_warn:${adhocBudget.warnAtUsd}`;
+          if (!convState[adhocWarnKey]) {
+            convState[adhocWarnKey] = new Date().toISOString();
+            injectSteps.push({
+              systemMessage: {
+                systemMessage: `SDD Kit Ad-hoc Spend Notice: $${adhocSpent.toFixed(4)} spent in Free-Form sessions (notice threshold: $${adhocBudget.warnAtUsd.toFixed(2)}). No spec budget is affected.`,
+              },
+            });
+          }
+        }
+      }
+    }
+  } else if (focus.spec) {
+    const { specDir, state } = focus.spec;
+    const report = readJsonSafe(join(specDir, "expense-report.json"), null);
+    const { budgetUsd, softWarnPct, hardStopPct, hardCapBypass, taskSoftWarnUsd } = resolveSpecBudget(
       workspaceDir,
       projectConfig,
       state.specId,
@@ -86,7 +149,7 @@ function main() {
       terminationBehavior = "terminate";
       injectSteps.push({
         errorMessage: {
-          userMessage: `SDD Kit budget cap reached for ${state.specId} ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Increase stories.${state.specId}.budgetUsd (or defaults.budgetUsd / hardCapBypass: true) in ${budgetFileRel} or update ${specsRelDir}/${basename(specDir)}/state.json to continue.`,
+          userMessage: `SDD Kit budget cap reached for ${state.specId} ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Increase specs.${state.specId}.budgetUsd (or run \`sdd budget set ${state.specId} <usd>\`) in ${budgetFileRel} or update ${specsRelDir}/${basename(specDir)}/state.json to continue.`,
         },
       });
     } else if (utilizationPct >= softWarnPct) {
@@ -100,15 +163,32 @@ function main() {
         });
       }
     }
+
+    if (terminationBehavior !== "terminate" && taskSoftWarnUsd > 0 && Array.isArray(report?.byTask)) {
+      const activeTaskId = String(focus.taskId || state.activeTask || "").trim();
+      if (activeTaskId) {
+        const taskRow = report.byTask.find(
+          (row) => String(row?.taskId || "").toUpperCase() === activeTaskId.toUpperCase(),
+        );
+        const taskSpent = Number(taskRow?.costUsd || 0);
+        if (taskSpent >= taskSoftWarnUsd) {
+          const taskWarnKey = `task_warn:${state.specId}:${activeTaskId.toUpperCase()}:${taskSoftWarnUsd}`;
+          if (!convState[taskWarnKey]) {
+            convState[taskWarnKey] = new Date().toISOString();
+            injectSteps.push({
+              systemMessage: {
+                systemMessage: `SDD Kit Task Spend Notice (${state.specId} / ${activeTaskId}): $${taskSpent.toFixed(4)} spent on task ${activeTaskId} (soft threshold: $${taskSoftWarnUsd.toFixed(2)}).`,
+              },
+            });
+          }
+        }
+      }
+    }
   }
 
   const globalBudget = resolveGlobalBudget(workspaceDir, projectConfig);
   if (globalBudget.enforce && globalBudget.maxTotalUsd > 0 && terminationBehavior !== "terminate") {
-    let totalSpentUsd = 0;
-    for (const spec of listAllSpecs(workspaceDir, projectConfig)) {
-      const specReport = readJsonSafe(join(spec.specDir, "expense-report.json"), null);
-      totalSpentUsd += Number(specReport?.totals?.costUsd ?? 0);
-    }
+    const totalSpentUsd = computeGlobalSpent(workspaceDir, projectConfig);
     const globalUtilPct = (totalSpentUsd / globalBudget.maxTotalUsd) * 100;
     if (globalUtilPct >= globalBudget.hardStopPct) {
       terminationBehavior = "terminate";

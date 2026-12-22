@@ -2,9 +2,9 @@ import { isAbsolute, join, relative } from "node:path";
 
 import {
   checkSpecDrift,
-  findActiveSpec,
   loadProjectConfig,
   readStdinJson,
+  resolveConversationFocus,
   resolveWorkspaceDir,
   writeJsonSafe,
 } from "./lib/sdd-utils.mjs";
@@ -68,51 +68,87 @@ function main() {
   if (matchesProtectedPath(relPath, protectedPaths) || matchesProtectedPath(relPath, strictPaths)) {
     const isStrictPath = matchesProtectedPath(relPath, strictPaths);
     const mode = baseMode === "strict" || isStrictPath ? "strict" : "advisory";
-    const activeSpec = findActiveSpec(workspaceDir, projectConfig);
-    const needsApproval =
-      !activeSpec ||
-      (["SPEC", "SCENARIOS"].includes(String(activeSpec.state?.phase || "")) && activeSpec.state?.approved !== true);
+    const artifactDir = typeof input.artifactDirectoryPath === "string" ? input.artifactDirectoryPath : "";
+    const conversationId = String(input.conversationId || "");
+    const focus = resolveConversationFocus(workspaceDir, projectConfig, { conversationId, artifactDir });
 
-    if (needsApproval) {
-      if (mode === "strict") {
-        const currentLabel = activeSpec
-          ? `${activeSpec.state?.specId || "ACTIVE"} (${activeSpec.state?.phase || "UNKNOWN"})`
-          : "no active spec";
-        const sourceNote = isStrictPath && baseMode !== "strict" ? " via guard.strictPaths" : "";
+    if (focus.mode === "adhoc") {
+      if (isStrictPath && baseMode === "strict") {
         process.stdout.write(
           `${JSON.stringify({
             decision: "deny",
-            reason: `SDD Kit strict guard${sourceNote} blocked edit to "${relPath}" (${currentLabel}). Approve .sdd/project/specs/<ID>-<slug>/spec.md and scenarios/*.feature first.`,
+            reason: `SDD Kit strict guard via guard.strictPaths blocked ad-hoc edit to "${relPath}". Focus an approved spec first.`,
           })}\n`,
         );
         return;
       }
+      process.stdout.write(`${JSON.stringify({ decision: "allow" })}\n`);
+      return;
+    }
 
+    if (focus.mode === "unbound") {
+      if (mode === "strict") {
+        const sourceNote = isStrictPath && baseMode !== "strict" ? " via guard.strictPaths" : "";
+        process.stdout.write(
+          `${JSON.stringify({
+            decision: "deny",
+            reason: `SDD Kit strict guard${sourceNote} blocked edit to "${relPath}" (conversation is unbound). Confirm with the user whether this edit belongs to a project spec or ad-hoc work, then bind this session internally before retrying.`,
+          })}\n`,
+        );
+        return;
+      }
       recordAdvisory(input, {
-        reason: "unapproved_spec",
-        specId: activeSpec?.state?.specId || "NONE",
-        phase: activeSpec?.state?.phase || "UNTRACKED",
+        reason: "unfocused_edit",
+        specId: "UNBOUND",
+        phase: "FREE_FORM",
         targetPath: relPath,
       });
-    } else if (activeSpec) {
-      const drift = checkSpecDrift(activeSpec.specDir, activeSpec.state);
-      if (drift.drifted) {
+      process.stdout.write(`${JSON.stringify({ decision: "allow" })}\n`);
+      return;
+    }
+
+    if (focus.mode === "spec" && focus.spec) {
+      const needsApproval =
+        ["SPEC", "SCENARIOS"].includes(String(focus.spec.state?.phase || "")) &&
+        focus.spec.state?.approved !== true;
+
+      if (needsApproval) {
         if (mode === "strict") {
+          const currentLabel = `${focus.spec.state?.specId || "ACTIVE"} (${focus.spec.state?.phase || "UNKNOWN"})`;
+          const sourceNote = isStrictPath && baseMode !== "strict" ? " via guard.strictPaths" : "";
           process.stdout.write(
             `${JSON.stringify({
               decision: "deny",
-              reason: `SDD Kit strict guard detected spec drift for ${activeSpec.state.specId}: spec.md or scenarios/*.feature changed after approval. Re-run sdd approve first.`,
+              reason: `SDD Kit strict guard${sourceNote} blocked edit to "${relPath}" (${currentLabel}). Approve spec.md and scenarios/*.feature first.`,
             })}\n`,
           );
           return;
         }
-
         recordAdvisory(input, {
-          reason: "spec_drift",
-          specId: activeSpec.state.specId,
-          phase: activeSpec.state.phase,
+          reason: "unapproved_spec",
+          specId: focus.spec.state?.specId || "NONE",
+          phase: focus.spec.state?.phase || "UNTRACKED",
           targetPath: relPath,
         });
+      } else {
+        const drift = checkSpecDrift(focus.spec.specDir, focus.spec.state);
+        if (drift.drifted) {
+          if (mode === "strict") {
+            process.stdout.write(
+              `${JSON.stringify({
+                decision: "deny",
+                reason: `SDD Kit strict guard detected spec drift for ${focus.spec.state.specId}: spec.md or scenarios/*.feature changed after approval. Re-run sdd approve first.`,
+              })}\n`,
+            );
+            return;
+          }
+          recordAdvisory(input, {
+            reason: "spec_drift",
+            specId: focus.spec.state.specId,
+            phase: focus.spec.state.phase,
+            targetPath: relPath,
+          });
+        }
       }
     }
   }

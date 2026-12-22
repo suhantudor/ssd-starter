@@ -1,19 +1,26 @@
 {
+  "schemaVersion": 2,
   "currency": "USD",
-  "note": "Single source of truth for SDD budgets. Edit defaults, global cap, or per-story overrides here — all SDD scripts (budget-gate.mjs, expense-tracker.mjs, sdd.mjs) read this file.",
+  "note": "Single source of truth for SDD budgets. Edit global, adhoc, defaults, or specs here — all SDD hooks and CLI commands read this file.",
   "defaults": {
     "budgetUsd": 20,
+    "taskSoftWarnUsd": 5,
     "softWarnPct": 75,
     "hardStopPct": 100,
     "hardCapBypass": false
   },
   "global": {
-    "maxTotalUsd": 100,
+    "maxTotalUsd": 500,
     "softWarnPct": 75,
     "hardStopPct": 100,
     "enforce": false
   },
-  "stories": {
+  "adhoc": {
+    "trackSpend": true,
+    "warnAtUsd": 10,
+    "enforce": false
+  },
+  "specs": {
     "SDD-001": {
       "budgetUsd": 20
     },

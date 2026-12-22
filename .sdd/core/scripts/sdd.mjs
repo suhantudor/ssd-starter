@@ -2,28 +2,43 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
+import { runBudget } from "./lib/budget-cli.mjs";
+import { COMMAND_GROUPS, formatCommandHelp, formatHelpOverview, listCommandNames } from "./lib/commands.mjs";
+import { runDiscover } from "./lib/discover.mjs";
+import { runExplain } from "./lib/explain.mjs";
 import {
+  appendTask,
   buildContextMap,
   buildVerificationSnapshot,
   CURRENT_CONFIG_SCHEMA_VERSION,
   checkSpecDrift,
+  clearConversationFocus,
   computeSpecHash,
-  findActiveSpec,
   findUnresolvedClarifications,
   inspectFeatureFiles,
-  inspectTasksFile,
   listAllSpecs,
   loadBudgetConfig,
   loadProjectConfig,
+  nextSpecId,
   parsePlaywrightResults,
+  parseTasksFile,
+  readFocusRegistry,
   readJsonSafe,
   renderContextMapMarkdown,
   renderDashboardMarkdown,
+  resolveAdhocExpensePath,
+  resolveBudgetFilePath,
+  resolveCliTarget,
+  resolveConversationFocus,
+  resolveIdPrefix,
   resolveProjectConfigPath,
+  resolveSpec,
   resolveSpecBudget,
   scanSurfaceCoverage,
+  setConversationFocus,
+  setTaskDone,
   upsertExpenseLedgerCsv,
-  upsertStoryBudget,
+  upsertSpecBudget,
   VALID_PHASES,
   writeJsonSafe,
 } from "./lib/sdd-utils.mjs";
@@ -64,38 +79,14 @@ function requireProjectConfig(workspaceDir) {
 }
 
 function resolveTargetSpec(workspaceDir, config, specFlag) {
+  const target = resolveCliTarget(workspaceDir, config, specFlag);
+  if (target) {
+    return target;
+  }
   if (typeof specFlag === "string" && specFlag.length > 0) {
-    const specDir = resolve(workspaceDir, specFlag);
-    const statePath = join(specDir, "state.json");
-    const state = readJsonSafe(statePath, null);
-    if (state) {
-      return { specDir, statePath, state };
-    }
-
-    const needle = specFlag.trim().toLowerCase();
-    const matched = listAllSpecs(workspaceDir, config).find((item) => {
-      const id = String(item.state?.specId || "").toLowerCase();
-      const folder = basename(item.specDir).toLowerCase();
-      return id === needle || folder === needle;
-    });
-    if (matched) {
-      return matched;
-    }
-
-    throw new Error(`No spec found matching "${specFlag}" (checked path ${statePath} and spec IDs).`);
+    throw new Error(`No spec found matching "${specFlag}".`);
   }
-
-  const active = findActiveSpec(workspaceDir, config);
-  if (active) {
-    return active;
-  }
-
-  const all = listAllSpecs(workspaceDir, config);
-  if (all.length === 1) {
-    return all[0];
-  }
-
-  throw new Error("No active spec found. Pass --spec .sdd/project/specs/<ID>-<slug> or run `sdd new <ID> <slug>`.");
+  throw new Error("No active spec found. Pass --spec <ID-or-dir> or run `sdd new <slug>`.");
 }
 
 const SURFACE_TEMPLATE_MAP = {
@@ -124,32 +115,30 @@ function parseSurfacesFlag(rawSurfaces) {
   const validKeys = Object.keys(SURFACE_TEMPLATE_MAP);
   const invalid = requested.filter((surface) => !Object.hasOwn(SURFACE_TEMPLATE_MAP, surface));
   if (invalid.length > 0) {
-    throw new Error(
-      `Unsupported surface(s): ${invalid.join(", ")}. Allowed values: ${validKeys.join(", ")}.`,
-    );
+    throw new Error(`Unsupported surface(s): ${invalid.join(", ")}. Allowed values: ${validKeys.join(", ")}.`);
   }
   return Array.from(new Set(requested));
 }
 
 function cmdNew(workspaceDir, config, args, flags) {
-  const specId = args[0];
-  const featureSlug = args[1];
-  if (!(specId && featureSlug)) {
+  if (args.length === 0) {
     throw new Error(
-      "Usage: sdd new <ID> <slug> [--title \"...\"] [--budget <usd>] [--surfaces api,ui,flows,webhooks,security,integrations,cli,a11y,seo]",
+      'Usage: sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces api,ui,flows,webhooks,security,integrations,cli,a11y,seo]',
     );
   }
+  const hasExplicitId = args.length >= 2;
+  const specId = hasExplicitId ? args[0].trim().toUpperCase() : nextSpecId(workspaceDir, config);
+  const featureSlug = (hasExplicitId ? args[1] : args[0]).toLowerCase().replace(/[^a-z0-9-]+/g, "-");
   const surfaces = parseSurfacesFlag(flags.surfaces);
-
   const budgetConfig = loadBudgetConfig(workspaceDir, config);
   const budgetUsd = flags.budget ? Number(flags.budget) : budgetConfig.defaults.budgetUsd;
+
   const specsRoot = resolve(workspaceDir, config.specsDir || ".sdd/project/specs");
   const specDir = join(specsRoot, `${specId}-${featureSlug}`);
   if (existsSync(specDir) && !flags.force) {
     throw new Error(`Spec directory already exists: ${specDir}`);
   }
 
-  // Deactivate any previously active spec so only one spec is active at a time.
   for (const existing of listAllSpecs(workspaceDir, config)) {
     if (existing.state.active === true) {
       existing.state.active = false;
@@ -166,13 +155,14 @@ function cmdNew(workspaceDir, config, args, flags) {
     approved: false,
     approvedAt: null,
     approvedHash: null,
+    activeTask: null,
     budgetUsd,
     softWarnPct: budgetConfig.defaults.softWarnPct,
     hardStopPct: budgetConfig.defaults.hardStopPct,
     budgetHardCapBypass: budgetConfig.defaults.hardCapBypass,
   };
   writeJsonSafe(join(specDir, "state.json"), state);
-  upsertStoryBudget(workspaceDir, config, specId, budgetUsd);
+  upsertSpecBudget(workspaceDir, config, specId, budgetUsd);
 
   const title = typeof flags.title === "string" ? flags.title : featureSlug.replaceAll("-", " ");
   const specTemplate = readFileSync(join(PLUGIN_ROOT, "templates", "spec.md"), "utf8");
@@ -199,9 +189,262 @@ function cmdNew(workspaceDir, config, args, flags) {
     createdFiles.push(filename);
   }
 
+  setConversationFocus(workspaceDir, {
+    conversationId: typeof flags.conversation === "string" ? flags.conversation : "",
+    artifactDir: typeof flags["artifact-dir"] === "string" ? flags["artifact-dir"] : "",
+    mode: "spec",
+    specId,
+    setCliDefault: true,
+  });
+
   process.stdout.write(
     `Created active spec ${specId} (${specDir}) in phase SPEC with tasks.md and scenarios: ${createdFiles.join(", ")}.\n`,
   );
+}
+
+function cmdTask(workspaceDir, config, args, flags) {
+  const sub = String(args[0] || "list").toLowerCase();
+  const spec = resolveTargetSpec(workspaceDir, config, flags.spec);
+
+  if (sub === "list") {
+    const parsed = parseTasksFile(spec.specDir);
+    if (flags.json) {
+      process.stdout.write(
+        `${JSON.stringify({ specId: spec.state.specId, activeTask: spec.state.activeTask || null, ...parsed }, null, 2)}\n`,
+      );
+      return;
+    }
+    if (!parsed.exists || parsed.items.length === 0) {
+      process.stdout.write(`No tasks in ${spec.state.specId}. Run \`sdd task add "<title>"\`.\n`);
+      return;
+    }
+    const lines = [`Tasks for ${spec.state.specId} (${parsed.completed}/${parsed.total} done):`];
+    for (const item of parsed.items) {
+      const activeMark = spec.state.activeTask === item.id ? " <- active" : "";
+      lines.push(
+        `  [${item.done ? "x" : " "}] ${item.id}${item.tag ? ` [${item.tag}]` : ""}: ${item.title}${activeMark}`,
+      );
+    }
+    process.stdout.write(`${lines.join("\n")}\n`);
+    return;
+  }
+
+  if (sub === "add") {
+    const title = args.slice(1).join(" ").trim();
+    const added = appendTask(spec.specDir, { tag: typeof flags.tag === "string" ? flags.tag : "", title });
+    process.stdout.write(`Added ${added.id} to ${spec.state.specId}: ${added.title}\n`);
+    return;
+  }
+
+  if (sub === "start") {
+    const taskId = String(args[1] || "").trim().toUpperCase();
+    if (!taskId) {
+      throw new Error("Usage: sdd task start <T#> [--spec <ID>]");
+    }
+    const parsed = parseTasksFile(spec.specDir);
+    if (!parsed.items.some((i) => i.id.toUpperCase() === taskId)) {
+      throw new Error(`Task "${taskId}" not found in ${spec.state.specId}/tasks.md.`);
+    }
+    spec.state.activeTask = taskId;
+    writeJsonSafe(spec.statePath, spec.state);
+    if (typeof flags.conversation === "string" && flags.conversation.length > 0) {
+      setConversationFocus(workspaceDir, {
+        conversationId: flags.conversation,
+        artifactDir: typeof flags["artifact-dir"] === "string" ? flags["artifact-dir"] : "",
+        mode: "spec",
+        specId: spec.state.specId,
+        taskId,
+      });
+    }
+    process.stdout.write(`Started task ${taskId} on ${spec.state.specId}.\n`);
+    return;
+  }
+
+  if (sub === "done") {
+    const taskId = String(args[1] || spec.state.activeTask || "").trim().toUpperCase();
+    if (!taskId) {
+      throw new Error("Usage: sdd task done <T#> [--spec <ID>]");
+    }
+    const updated = setTaskDone(spec.specDir, taskId, true);
+    if (spec.state.activeTask === taskId) {
+      spec.state.activeTask = null;
+      writeJsonSafe(spec.statePath, spec.state);
+    }
+    process.stdout.write(`Completed ${updated.id} on ${spec.state.specId}.\n`);
+    return;
+  }
+
+  throw new Error(`Unknown task subcommand "${sub}". Available: list, add, start, done`);
+}
+
+function cmdFocus(workspaceDir, config, args, flags) {
+  const conversationId = typeof flags.conversation === "string" ? flags.conversation : "";
+  const artifactDir = typeof flags["artifact-dir"] === "string" ? flags["artifact-dir"] : "";
+
+  if (flags.status) {
+    const focus = conversationId
+      ? resolveConversationFocus(workspaceDir, config, { conversationId, artifactDir })
+      : {
+          mode: readFocusRegistry(workspaceDir).cliDefault?.mode || "unbound",
+          ...(readFocusRegistry(workspaceDir).cliDefault || {}),
+        };
+    process.stdout.write(`${JSON.stringify(focus, null, 2)}\n`);
+    return;
+  }
+
+  if (flags.adhoc) {
+    setConversationFocus(workspaceDir, {
+      conversationId,
+      artifactDir,
+      mode: "adhoc",
+      specId: null,
+      taskId: null,
+    });
+    process.stdout.write("Focus set to ad-hoc (Free-Form mode — no spec budget enforced).\n");
+    return;
+  }
+
+  const ref = args[0];
+  if (!ref) {
+    const current = readFocusRegistry(workspaceDir).cliDefault;
+    process.stdout.write(
+      current
+        ? `Current CLI focus: ${current.mode}${current.specId ? ` (${current.specId})` : ""}\n`
+        : "No focus set (Free-Form mode). Usage: sdd focus <ID> | sdd focus --adhoc [--conversation <id>]\n",
+    );
+    return;
+  }
+
+  const spec = resolveSpec(workspaceDir, config, ref);
+  if (!spec) {
+    throw new Error(`No spec found matching "${ref}".`);
+  }
+
+  setConversationFocus(workspaceDir, {
+    conversationId,
+    artifactDir,
+    mode: "spec",
+    specId: spec.state.specId,
+    taskId: typeof flags.task === "string" ? flags.task.toUpperCase() : spec.state.activeTask || null,
+  });
+  process.stdout.write(`Focused on spec ${spec.state.specId} (${spec.state.featureSlug}).\n`);
+}
+
+function cmdUnfocus(workspaceDir, flags) {
+  const conversationId = typeof flags.conversation === "string" ? flags.conversation : "";
+  const artifactDir = typeof flags["artifact-dir"] === "string" ? flags["artifact-dir"] : "";
+  clearConversationFocus(workspaceDir, { conversationId, artifactDir });
+  process.stdout.write("Cleared focus — conversation is now unbound (Free-Form mode).\n");
+}
+
+function cmdTree(workspaceDir, config, flags) {
+  const showBudget = Boolean(flags.budget);
+  const showTasks = Boolean(flags.tasks);
+  const specs = listAllSpecs(workspaceDir, config);
+
+  if (flags.json) {
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          specs: specs.map((s) => ({
+            specId: s.state.specId,
+            slug: s.state.featureSlug,
+            phase: s.state.phase,
+            tasks: parseTasksFile(s.specDir).items,
+          })),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return;
+  }
+
+  const lines = [`${config.projectName || basename(workspaceDir)} (prefix: ${resolveIdPrefix(config)})`];
+  specs.forEach((s, idx) => {
+    const isLast = idx === specs.length - 1;
+    const branch = isLast ? "└──" : "├──";
+    const srep = readJsonSafe(join(s.specDir, "expense-report.json"), null);
+    const sb = resolveSpecBudget(workspaceDir, config, s.state.specId, s.state);
+    const sbudget = showBudget ? `  [$${Number(srep?.totals?.costUsd ?? 0).toFixed(2)} / $${sb.budgetUsd.toFixed(2)}]` : "";
+    const tasks = parseTasksFile(s.specDir);
+    lines.push(`${branch} ${s.state.specId} (${s.state.featureSlug}) [${s.state.phase}] (${tasks.completed}/${tasks.total} tasks)${sbudget}`);
+    if (showTasks && tasks.items.length > 0) {
+      const pad = isLast ? "    " : "│   ";
+      for (const t of tasks.items) {
+        lines.push(`${pad}${t.done ? "[x]" : "[ ]"} ${t.id}${t.tag ? ` [${t.tag}]` : ""}: ${t.title}`);
+      }
+    }
+  });
+
+  const adhocRep = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
+  if (showBudget && adhocRep) {
+    lines.push(`Ad-hoc (Free-Form): $${Number(adhocRep?.totals?.costUsd ?? 0).toFixed(2)}`);
+  }
+
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+function cmdSearch(workspaceDir, config, args, flags) {
+  const query = args.join(" ").trim().toLowerCase();
+  if (!query) {
+    throw new Error("Usage: sdd search <query>");
+  }
+  const hits = [];
+  for (const spec of listAllSpecs(workspaceDir, config)) {
+    const filesToCheck = ["spec.md", "tasks.md"].map((f) => join(spec.specDir, f)).filter((p) => existsSync(p));
+    for (const file of filesToCheck) {
+      if (
+        readFileSync(file, "utf8").toLowerCase().includes(query) ||
+        String(spec.state.specId).toLowerCase().includes(query) ||
+        String(spec.state.featureSlug).toLowerCase().includes(query)
+      ) {
+        hits.push({ id: spec.state.specId, slug: spec.state.featureSlug, file: basename(file) });
+        break;
+      }
+    }
+  }
+
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify({ query, hits }, null, 2)}\n`);
+    return;
+  }
+  if (hits.length === 0) {
+    process.stdout.write(`No matches found for "${query}".\n`);
+    return;
+  }
+  for (const h of hits) {
+    process.stdout.write(`${h.id} (${h.slug}) — ${h.file}\n`);
+  }
+}
+
+function cmdDoctor(workspaceDir, config, flags) {
+  const checks = [];
+  const check = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail });
+
+  check(
+    "config.json",
+    existsSync(resolveProjectConfigPath(workspaceDir)),
+    `schemaVersion=${config.schemaVersion}, idPrefix=${resolveIdPrefix(config)}`,
+  );
+  check("budget.json", existsSync(resolveBudgetFilePath(workspaceDir, config)), resolveBudgetFilePath(workspaceDir, config));
+  check("constitution.md", existsSync(join(workspaceDir, ".sdd", "project", "constitution.md")), "Project constitution");
+  check("plugins.json", existsSync(join(workspaceDir, ".agent", "plugins.json")), "Antigravity plugin registration");
+  check("core/hooks.json", existsSync(join(workspaceDir, ".sdd", "core", "hooks.json")), "Lifecycle hooks manifest");
+  check("core/COMMANDS.md", existsSync(join(workspaceDir, ".sdd", "core", "COMMANDS.md")), "Offline command reference");
+
+  const specs = listAllSpecs(workspaceDir, config);
+  const drifted = specs.filter((s) => checkSpecDrift(s.specDir, s.state).drifted);
+  check("spec-drift", drifted.length === 0, drifted.length === 0 ? "Clean" : `${drifted.length} drifted: ${drifted.map((d) => d.state.specId).join(", ")}`);
+  check("specs", true, `${specs.length} spec(s) in ${config.specsDir || ".sdd/project/specs"}`);
+
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify({ ok: checks.every((c) => c.ok), checks }, null, 2)}\n`);
+    return;
+  }
+  for (const c of checks) {
+    process.stdout.write(`${c.ok ? "PASS" : "WARN"}  ${c.name}: ${c.detail}\n`);
+  }
 }
 
 function cmdApprove(workspaceDir, config, flags) {
@@ -232,14 +475,13 @@ function cmdChange(workspaceDir, config, args, flags) {
   }
 
   const { specDir, statePath, state } = resolveTargetSpec(workspaceDir, config, targetRef);
-  const changeTitle = typeof flags.title === "string" && flags.title.trim().length > 0
-    ? flags.title.trim()
-    : "Follow-up change";
-  const reason = typeof flags.reason === "string" && flags.reason.trim().length > 0
-    ? flags.reason.trim()
-    : "Update spec contracts and executable scenarios cleanly.";
+  const changeTitle =
+    typeof flags.title === "string" && flags.title.trim().length > 0 ? flags.title.trim() : "Follow-up change";
+  const reason =
+    typeof flags.reason === "string" && flags.reason.trim().length > 0
+      ? flags.reason.trim()
+      : "Update spec contracts and executable scenarios cleanly.";
 
-  // Deactivate any other active spec so only one spec is active at a time.
   for (const existing of listAllSpecs(workspaceDir, config)) {
     if (existing.specDir !== specDir && existing.state.active === true) {
       existing.state.active = false;
@@ -285,17 +527,25 @@ function cmdChange(workspaceDir, config, args, flags) {
   state.active = true;
   state.approved = false;
   state.phase = "SPEC";
-
-  const changeHistory = [...existingHistory];
-  changeHistory.push({
-    number: changeNumber,
-    title: changeTitle,
-    reason,
-    openedAt: now,
-    previousApprovedHash,
-  });
-  state.changeHistory = changeHistory;
+  state.changeHistory = [
+    ...existingHistory,
+    {
+      number: changeNumber,
+      title: changeTitle,
+      reason,
+      openedAt: now,
+      previousApprovedHash,
+    },
+  ];
   writeJsonSafe(statePath, state);
+
+  setConversationFocus(workspaceDir, {
+    conversationId: typeof flags.conversation === "string" ? flags.conversation : "",
+    artifactDir: typeof flags["artifact-dir"] === "string" ? flags["artifact-dir"] : "",
+    mode: "spec",
+    specId: state.specId,
+    setCliDefault: true,
+  });
 
   process.stdout.write(
     `Reopened ${state.specId} (${basename(specDir)}) in phase SPEC for Change #${changeNumber}: ${changeTitle}\nLogged to ${changesPath}\n`,
@@ -312,6 +562,7 @@ function cmdPhase(workspaceDir, config, args, flags) {
   state.phase = nextPhase;
   if (nextPhase === "DONE") {
     state.active = false;
+    state.activeTask = null;
   }
   writeJsonSafe(statePath, state);
 
@@ -340,12 +591,13 @@ function cmdPhase(workspaceDir, config, args, flags) {
 }
 
 function cmdStatus(workspaceDir, config, flags) {
-  const active = findActiveSpec(workspaceDir, config);
-  const target = flags.spec ? resolveTargetSpec(workspaceDir, config, flags.spec) : active;
+  const target = flags.spec
+    ? resolveTargetSpec(workspaceDir, config, flags.spec)
+    : resolveCliTarget(workspaceDir, config, undefined);
   if (!target) {
     const all = listAllSpecs(workspaceDir, config);
     process.stdout.write(
-      `No active spec in ${config.projectName || basename(workspaceDir)}. Total specs on disk: ${all.length}.\n`,
+      `No focused/active spec in ${config.projectName || basename(workspaceDir)} (Free-Form mode). Total specs: ${all.length}.\n`,
     );
     return;
   }
@@ -363,7 +615,7 @@ function cmdStatus(workspaceDir, config, flags) {
   const subagent = Number(report?.totals?.subagentCostUsd ?? 0);
   const verification = readJsonSafe(join(specDir, "verification.json"), null);
   const clarifications = findUnresolvedClarifications(specDir);
-  const tasksSummary = inspectTasksFile(specDir);
+  const tasksSummary = parseTasksFile(specDir);
   const routedTier = config.routing?.[String(state.phase || "")] || null;
 
   const lines = [
@@ -373,7 +625,9 @@ function cmdStatus(workspaceDir, config, flags) {
     `Spend: $${spent.toFixed(4)} / $${limit.toFixed(2)} | Rework: $${rework.toFixed(4)} | Subagents: $${subagent.toFixed(4)}`,
   ];
   if (tasksSummary.exists) {
-    lines.push(`Tasks: ${tasksSummary.completed}/${tasksSummary.total} done`);
+    lines.push(
+      `Tasks: ${tasksSummary.completed}/${tasksSummary.total} done${state.activeTask ? ` (active: ${state.activeTask})` : ""}`,
+    );
   }
   if (clarifications.length > 0) {
     lines.push(`Clarifications: ${clarifications.length} unresolved [NEEDS CLARIFICATION] marker(s)`);
@@ -394,7 +648,7 @@ function cmdAudit(workspaceDir, config, flags) {
   const drift = checkSpecDrift(specDir, state);
   const pwResults = parsePlaywrightResults(workspaceDir, config, state.specId, specDir);
   const clarifications = findUnresolvedClarifications(specDir);
-  const tasksSummary = inspectTasksFile(specDir);
+  const tasksSummary = parseTasksFile(specDir);
 
   const errors = [];
   const warnings = [];
@@ -409,9 +663,7 @@ function cmdAudit(workspaceDir, config, flags) {
     errors.push("No Gherkin scenarios found under scenarios/*.feature.");
   }
   if (featureSummary.missingScopeTags.length > 0) {
-    errors.push(
-      `${featureSummary.missingScopeTags.length} scenario(s) missing project scope tag (${allowedScopes.join(", ")}).`,
-    );
+    errors.push(`${featureSummary.missingScopeTags.length} scenario(s) missing project scope tag (${allowedScopes.join(", ")}).`);
   }
   if (featureSummary.missingSpecTags.length > 0) {
     errors.push(`${featureSummary.missingSpecTags.length} scenario(s) missing @spec:${state.specId} tag.`);
@@ -423,9 +675,7 @@ function cmdAudit(workspaceDir, config, flags) {
     warnings.push(`${tasksSummary.pending}/${tasksSummary.total} task(s) remain unchecked in tasks.md.`);
   }
   if (pwResults.hasResults && pwResults.executedScenarios < featureSummary.totalScenarios) {
-    warnings.push(
-      `Only ${pwResults.executedScenarios}/${featureSummary.totalScenarios} defined scenarios appeared in last test results.`,
-    );
+    warnings.push(`Only ${pwResults.executedScenarios}/${featureSummary.totalScenarios} defined scenarios appeared in last test results.`);
   }
 
   for (const w of warnings) {
@@ -568,15 +818,11 @@ function cmdDashboard(workspaceDir, config, flags) {
 
   const outRel = typeof flags.out === "string" && flags.out.length > 0 ? flags.out : ".sdd/project/dashboard.md";
   const outPath = resolve(workspaceDir, outRel);
-  mkdirSync(dirnameFrom(outPath), { recursive: true });
+  mkdirSync(resolve(outPath, ".."), { recursive: true });
   writeFileSync(outPath, markdown, "utf8");
   process.stdout.write(
     `Wrote SDD dashboard: ${outPath} (${summary.specs} specs, ${summary.totalScenarios} scenarios, ${coverage.coveragePct.toFixed(1)}% route coverage).\n`,
   );
-}
-
-function dirnameFrom(filePath) {
-  return resolve(filePath, "..");
 }
 
 function cmdContext(workspaceDir, config, flags) {
@@ -590,7 +836,7 @@ function cmdContext(workspaceDir, config, flags) {
 
   const outRel = typeof flags.out === "string" ? flags.out : join(".sdd", "project", "context-map.md");
   const outPath = resolve(workspaceDir, outRel);
-  mkdirSync(dirnameFrom(outPath), { recursive: true });
+  mkdirSync(resolve(outPath, ".."), { recursive: true });
   writeFileSync(outPath, markdown, "utf8");
   process.stdout.write(
     `Wrote SDD context map: ${outPath} (${contextMap.specs.length} specs, ${contextMap.coverage.total} routes, ${contextMap.inventory.dbSchemas.length} schemas).\n`,
@@ -625,7 +871,7 @@ function cmdUpgrade(workspaceDir) {
     }
   } else {
     process.stdout.write(
-      `sdd-kit core engine is vendored at ${PLUGIN_ROOT}. To upgrade core from an sdd-starter checkout, run:\n  node <path-to-sdd-starter>/.sdd/core/installer/init.mjs --dir "${workspaceDir}" --upgrade-core\n`,
+      `To upgrade .sdd/core/ from git, run:\n  npx github:suhantudor/ssd-starter upgrade-core --dir "${workspaceDir}"\n`,
     );
   }
 }
@@ -633,6 +879,28 @@ function cmdUpgrade(workspaceDir) {
 function main() {
   const { command, args, flags } = parseCli(process.argv.slice(2));
   const workspaceDir = typeof flags.dir === "string" ? resolve(flags.dir) : process.cwd();
+
+  if (command === "help" || flags.help || flags.h || command === "--help" || command === "-h") {
+    if (args[0]) {
+      const text = formatCommandHelp(args[0]);
+      if (!text) {
+        throw new Error(`Unknown command "${args[0]}". Run \`sdd help\` to see all commands.`);
+      }
+      process.stdout.write(text);
+    } else {
+      process.stdout.write(formatHelpOverview());
+    }
+    return;
+  }
+
+  if (command === "commands") {
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(COMMAND_GROUPS, null, 2)}\n`);
+    } else {
+      process.stdout.write(formatHelpOverview());
+    }
+    return;
+  }
 
   if (command === "upgrade") {
     cmdUpgrade(workspaceDir);
@@ -644,6 +912,33 @@ function main() {
   switch (command) {
     case "new":
       cmdNew(workspaceDir, config, args, flags);
+      break;
+    case "task":
+      cmdTask(workspaceDir, config, args, flags);
+      break;
+    case "focus":
+      cmdFocus(workspaceDir, config, args, flags);
+      break;
+    case "unfocus":
+      cmdUnfocus(workspaceDir, flags);
+      break;
+    case "discover":
+      runDiscover(workspaceDir, config, flags);
+      break;
+    case "budget":
+      runBudget(workspaceDir, config, args, flags);
+      break;
+    case "explain":
+      runExplain(workspaceDir, config, args, flags);
+      break;
+    case "tree":
+      cmdTree(workspaceDir, config, flags);
+      break;
+    case "search":
+      cmdSearch(workspaceDir, config, args, flags);
+      break;
+    case "doctor":
+      cmdDoctor(workspaceDir, config, flags);
       break;
     case "change":
       cmdChange(workspaceDir, config, args, flags);
@@ -676,9 +971,7 @@ function main() {
       cmdContext(workspaceDir, config, flags);
       break;
     default:
-      throw new Error(
-        `Unknown command "${command}". Available: new, change, approve, phase, status, audit, pr-summary, verify, coverage, dashboard, context, upgrade`,
-      );
+      throw new Error(`Unknown command "${command}". Available: ${listCommandNames().join(", ")}`);
   }
 }
 

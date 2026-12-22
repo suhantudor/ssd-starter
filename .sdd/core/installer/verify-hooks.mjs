@@ -268,7 +268,8 @@ function testAiFactoryEnhancements() {
     const changesMd = readFileSync(join(specDir, "changes.md"), "utf8");
     expectMatch(changesMd, /Support refunds/, "changes.md records change title");
 
-    // 5. guard.strictPaths denies sensitive path even in advisory mode
+    // 5. guard.strictPaths denies sensitive path even in advisory mode when story is focused
+    runCli("sdd.mjs", ["focus", "AF-001", "--conversation", "conv-factory-1", "--dir", dir], dir, coreRoot);
     cfg.guard.strictPaths = ["src/auth/"];
     writeFileSync(join(dir, ".sdd", "project", "config.json"), JSON.stringify(cfg, null, 2));
     const strictGuard = runHook(
@@ -276,6 +277,7 @@ function testAiFactoryEnhancements() {
       {
         cwd: dir,
         workspacePaths: [dir],
+        conversationId: "conv-factory-1",
         hookEventName: "PreToolUse",
         toolCall: { id: "ts1", name: "write_file", args: { Path: "src/auth/guard.ts" } },
       },
@@ -288,6 +290,7 @@ function testAiFactoryEnhancements() {
       {
         cwd: dir,
         workspacePaths: [dir],
+        conversationId: "conv-factory-1",
         hookEventName: "PreToolUse",
         toolCall: { id: "ts2", name: "write_file", args: { Path: "src/utils/helper.ts" } },
       },
@@ -374,7 +377,7 @@ function testLanguagePresetsAndPolyglotInit() {
       JSON.stringify({ enabled: true, projectName: "mini", languages: ["python"] }, null, 2),
     );
     const statusOut = runCli("sdd.mjs", ["status", "--dir", miniDir]);
-    expectMatch(statusOut, /No active spec in mini/, "Minimal config.json works with sdd status");
+    expectMatch(statusOut, /No focused\/active spec in mini/, "Minimal config.json works with sdd status");
     const ciOut = runCli("ci-check.mjs", ["--dir", miniDir]);
     expectMatch(ciOut, /SDD CI Gate passed/, "Minimal config.json works with ci-check.mjs");
 
@@ -397,11 +400,427 @@ function testLanguagePresetsAndPolyglotInit() {
   }
 }
 
+function testGitBinAndPrefixInit() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-git-bin-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "demo-app", scripts: {} }, null, 2));
+    execFileSync("node", [join(STARTER_ROOT, "bin", "sdd.mjs"), "init", "--dir", dir, "--prefix", "DEMO"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+
+    const cfg = JSON.parse(readFileSync(join(dir, ".sdd", "project", "config.json"), "utf8"));
+    expectEqual(cfg.idPrefix, "DEMO", "bin/sdd.mjs init --prefix sets idPrefix");
+    expectEqual(cfg.specsDir, ".sdd/project/specs", "specsDir configured");
+    expectEqual(cfg.focus.requireConfirmation, true, "focus.requireConfirmation defaults to true");
+
+    const budget = JSON.parse(readFileSync(join(dir, ".sdd", "project", "budget.json"), "utf8"));
+    expectEqual(budget.defaults.budgetUsd, 20, "budget defaults.budgetUsd configured");
+    expectEqual(budget.adhoc.trackSpend, true, "budget adhoc.trackSpend configured");
+
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    expectEqual(pkg.scripts.sdd, "node .sdd/core/scripts/sdd.mjs", "init adds sdd script to package.json");
+    expectEqual(existsSync(join(dir, ".sdd", "core", "COMMANDS.md")), true, "init copies .sdd/core/COMMANDS.md");
+
+    const coreRoot = join(dir, ".sdd", "core");
+    const helpOut = runCli("sdd.mjs", ["help"], dir, coreRoot);
+    for (const cmd of ["new", "task", "discover", "budget", "explain", "tree", "search", "doctor"]) {
+      expectMatch(helpOut, new RegExp(`\\b${cmd}\\b`), `sdd help lists ${cmd}`);
+    }
+    const budgetHelp = runCli("sdd.mjs", ["help", "budget"], dir, coreRoot);
+    expectMatch(budgetHelp, /budget set/, "sdd help budget lists subcommands");
+    const commandsJson = JSON.parse(runCli("sdd.mjs", ["commands", "--json"], dir, coreRoot));
+    expectTrue(Array.isArray(commandsJson) && commandsJson.length >= 6, "sdd commands --json returns command groups");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testTasksAndBudgetCli() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-tasks-budget-"));
+  try {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", dir, "--prefix", "ACME"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    // Auto-generates ACME-001 when ID is omitted
+    runCli("sdd.mjs", ["new", "checkout", "--budget", "0.50", "--surfaces", "api", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["task", "add", "--tag", "API", "Create checkout session", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["task", "start", "T1", "--dir", dir], dir, coreRoot);
+
+    const specDir = join(dir, ".sdd", "project", "specs", "ACME-001-checkout");
+    expectEqual(existsSync(join(specDir, "state.json")), true, "Spec created under specs/ with prefixed auto-ID");
+
+    const transcriptPath = join(dir, "transcript.jsonl");
+    writeFileSync(
+      transcriptPath,
+      `${JSON.stringify({
+        step_index: 1,
+        created_at: "2026-12-20T10:00:00.000Z",
+        model: "gemini-4-neon-high",
+        input_tokens: 240_000,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+        tool_calls: [],
+      })}\n`,
+    );
+
+    runCli("expense-tracker.mjs", ["--transcript", transcriptPath, "--spec", "ACME-001", "--workspace", dir], dir, coreRoot);
+    const rep = JSON.parse(readFileSync(join(specDir, "expense-report.json"), "utf8"));
+    expectEqual(rep.byTask[0].taskId, "T1", "Spend attributed to active task T1");
+    expectEqual(rep.totals.costUsd, 0.6, "Spec cost calculated");
+
+    const convId = "33333333-3333-4333-8333-333333333333";
+    runCli("sdd.mjs", ["focus", "ACME-001", "--conversation", convId, "--dir", dir], dir, coreRoot);
+    const stopGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: convId, hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(stopGate.terminationBehavior, "terminate", "Spec budget cap stops focused spec");
+
+    runCli("sdd.mjs", ["task", "done", "T1", "--dir", dir], dir, coreRoot);
+    const taskOut = runCli("sdd.mjs", ["task", "list", "--dir", dir], dir, coreRoot);
+    expectMatch(taskOut, /\[x\] T1/, "T1 marked done");
+
+    const treeOut = runCli("sdd.mjs", ["tree", "--budget", "--tasks", "--dir", dir], dir, coreRoot);
+    expectMatch(treeOut, /ACME-001/, "tree shows spec");
+    expectMatch(treeOut, /\[x\] T1/, "tree shows tasks");
+
+    const budgetOut = runCli("sdd.mjs", ["budget", "--dir", dir], dir, coreRoot);
+    expectMatch(budgetOut, /ACME-001/, "budget overview lists spec");
+
+    runCli("sdd.mjs", ["budget", "set", "ACME-001", "5.00", "--dir", dir], dir, coreRoot);
+    const updatedBudget = JSON.parse(readFileSync(join(dir, ".sdd", "project", "budget.json"), "utf8"));
+    expectEqual(updatedBudget.specs["ACME-001"].budgetUsd, 5, "sdd budget set updates spec budget");
+
+    const explainOut = runCli("sdd.mjs", ["explain", "ACME-001", "--dir", dir], dir, coreRoot);
+    expectMatch(explainOut, /ACME-001/, "explain spec works");
+
+    const searchOut = runCli("sdd.mjs", ["search", "checkout", "--dir", dir], dir, coreRoot);
+    expectMatch(searchOut, /ACME-001/, "search finds spec");
+
+    const doctorOut = runCli("sdd.mjs", ["doctor", "--dir", dir], dir, coreRoot);
+    expectMatch(doctorOut, /PASS\s+config\.json/, "doctor passes config check");
+    expectMatch(doctorOut, /PASS\s+core\/COMMANDS\.md/, "doctor verifies COMMANDS.md");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testSessionFocusAndFreeForm() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-focus-"));
+  try {
+    const brainRoot = join(dir, "brain");
+    const freeConv = "44444444-4444-4444-8444-444444444444";
+    const focusedConv = "55555555-5555-4555-8555-555555555555";
+    const freeArt = join(brainRoot, freeConv);
+    const freeTx = join(freeArt, ".system_generated", "logs", "transcript.jsonl");
+    mkdirSync(join(freeArt, ".system_generated", "logs"), { recursive: true });
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", dir, "--prefix", "APP"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    runCli("sdd.mjs", ["new", "APP-001", "capped-spec", "--budget", "0.10", "--dir", dir], dir, coreRoot);
+
+    const unboundGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: freeConv, artifactDirectoryPath: freeArt, hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(unboundGate.terminationBehavior, "", "Unbound conversation is never blocked by spec budget");
+    expectMatch(unboundGate.injectSteps[0].systemMessage.systemMessage, /SDD Focus Check/, "Unbound conversation asks to confirm focus");
+
+    runCli("sdd.mjs", ["focus", "--adhoc", "--conversation", freeConv, "--artifact-dir", freeArt, "--dir", dir], dir, coreRoot);
+    writeFileSync(
+      freeTx,
+      `${JSON.stringify({
+        step_index: 1,
+        created_at: "2026-12-20T11:00:00.000Z",
+        model: "gemini-4-neon-high",
+        input_tokens: 80_000,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+        tool_calls: [],
+      })}\n`,
+    );
+    runHook(
+      "expense-tracker.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: freeConv, artifactDirectoryPath: freeArt, transcriptPath: freeTx, hookEventName: "PostInvocation" },
+      coreRoot,
+    );
+
+    const adhocRep = JSON.parse(readFileSync(join(dir, ".sdd", ".cache", "adhoc-expense.json"), "utf8"));
+    expectEqual(adhocRep.totals.costUsd, 0.2, "Ad-hoc spend isolated in adhoc-expense.json");
+    expectEqual(
+      existsSync(join(dir, ".sdd", "project", "specs", "APP-001-capped-spec", "expense-report.json")),
+      false,
+      "Ad-hoc spend must NOT pollute APP-001 expense-report.json",
+    );
+
+    runCli("sdd.mjs", ["focus", "APP-001", "--conversation", focusedConv, "--dir", dir], dir, coreRoot);
+    const focusedStatus = JSON.parse(runCli("sdd.mjs", ["focus", "--status", "--conversation", focusedConv, "--dir", dir], dir, coreRoot));
+    expectEqual(focusedStatus.mode, "spec", "focus --status returns spec mode");
+    expectEqual(focusedStatus.specId, "APP-001", "focus --status returns focused specId");
+
+    // Verify focus/unfocus are hidden from user-facing CLI help
+    const helpOut = runCli("sdd.mjs", ["help", "--dir", dir], dir, coreRoot);
+    expectEqual(/Session Focus/.test(helpOut), false, "sdd help must not list Session Focus group");
+    expectEqual(/^\s+(focus|unfocus)\s/m.test(helpOut), false, "sdd help must not expose focus/unfocus commands");
+
+    // Verify sdd change auto-binds conversation focus
+    const changeConv = "66666666-6666-4666-8666-666666666666";
+    runCli("sdd.mjs", ["change", "APP-001", "--title", "Follow-up", "--conversation", changeConv, "--dir", dir], dir, coreRoot);
+    const changeStatus = JSON.parse(runCli("sdd.mjs", ["focus", "--status", "--conversation", changeConv, "--dir", dir], dir, coreRoot));
+    expectEqual(changeStatus.mode, "spec", "sdd change auto-binds conversation to spec mode");
+    expectEqual(changeStatus.specId, "APP-001", "sdd change auto-binds conversation to APP-001");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testDiscoverSpecs() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-discover-"));
+  try {
+    mkdirSync(join(dir, "src", "app", "api", "plans"), { recursive: true });
+    mkdirSync(join(dir, "src", "db", "schemas"), { recursive: true });
+    mkdirSync(join(dir, "src", "services"), { recursive: true });
+    writeFileSync(join(dir, "src", "app", "api", "plans", "route.ts"), "export function GET() {}\n");
+    writeFileSync(join(dir, "src", "db", "schemas", "plan.ts"), "export const plan = {};\n");
+    writeFileSync(join(dir, "src", "services", "planService.ts"), "export function listPlans() {}\n");
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+
+    runCli("init.mjs", ["--dir", dir, "--prefix", "DSC"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    const scanJson = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(scanJson.specs.length, 1, "discover clusters route+schema+service into 1 spec");
+    expectEqual(scanJson.specs[0].specId, "DSC-001", "discover assigns prefixed spec ID");
+
+    runCli("sdd.mjs", ["discover", "--scaffold", "--dir", dir], dir, coreRoot);
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "DSC-001-plans", "state.json")), true, "discover --scaffold creates spec under specs/");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "DSC-001-plans", "scenarios", "api.feature")), true, "discover --scaffold creates api.feature");
+
+    const routeExplain = runCli("sdd.mjs", ["explain", "/api/plans", "--dir", dir], dir, coreRoot);
+    expectMatch(routeExplain, /DSC-001/, "explain /api/plans finds owning spec");
+
+    mkdirSync(join(dir, "src", "app", "api", "invoices"), { recursive: true });
+    writeFileSync(join(dir, "src", "app", "api", "invoices", "route.ts"), "export function GET() {}\n");
+    const diffJson = JSON.parse(runCli("sdd.mjs", ["discover", "--diff", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(diffJson.uncoveredRoutes.length, 1, "discover --diff detects newly added uncovered route");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testBudgetCalculationFixes() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-budget-fixes-"));
+  try {
+    const brainRoot = join(dir, "brain");
+    const parentConv = "77777777-7777-4777-8777-777777777777";
+    const unrelatedConv = "88888888-8888-4888-8888-888888888888";
+    const realSubConv = "99999999-9999-4999-8999-999999999999";
+    const unboundConv = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    const parentArt = join(brainRoot, parentConv);
+    const parentTx = join(parentArt, ".system_generated", "logs", "transcript.jsonl");
+    const unrelatedTx = join(brainRoot, unrelatedConv, ".system_generated", "logs", "transcript.jsonl");
+    const realSubTx = join(brainRoot, realSubConv, ".system_generated", "logs", "transcript.jsonl");
+    const unboundArt = join(brainRoot, unboundConv);
+    const unboundTx = join(unboundArt, ".system_generated", "logs", "transcript.jsonl");
+
+    mkdirSync(join(parentArt, ".system_generated", "logs"), { recursive: true });
+    mkdirSync(join(brainRoot, unrelatedConv, ".system_generated", "logs"), { recursive: true });
+    mkdirSync(join(brainRoot, realSubConv, ".system_generated", "logs"), { recursive: true });
+    mkdirSync(join(unboundArt, ".system_generated", "logs"), { recursive: true });
+
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", dir, "--prefix", "FIX"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    runCli("sdd.mjs", ["new", "FIX-001", "calc-spec", "--budget", "0.20", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["task", "add", "--tag", "API", "Compute totals", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["task", "start", "T1", "--conversation", parentConv, "--dir", dir], dir, coreRoot);
+
+    const budgetPath = join(dir, ".sdd", "project", "budget.json");
+    const budgetCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
+    budgetCfg.defaults.taskSoftWarnUsd = 0.05;
+    budgetCfg.adhoc.warnAtUsd = 0.1;
+    budgetCfg.adhoc.enforce = false;
+    writeFileSync(budgetPath, JSON.stringify(budgetCfg, null, 2));
+
+    // Unrelated conversation transcript (should NOT be pulled in)
+    writeFileSync(
+      unrelatedTx,
+      `${JSON.stringify({
+        step_index: 1,
+        created_at: "2026-12-22T10:00:00.000Z",
+        model: "gemini-helium-high",
+        input_tokens: 500_000,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+      })}\n`,
+    );
+
+    // Real subagent transcript (SHOULD be pulled in)
+    writeFileSync(
+      realSubTx,
+      `${JSON.stringify({
+        step_index: 1,
+        created_at: "2026-12-22T10:00:05.000Z",
+        model: "gemini-helium-high",
+        input_tokens: 20_000,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+      })}\n`,
+    );
+
+    // Parent mentions unrelatedConv in a generic read_file output, and creates realSubConv via invoke_subagent output
+    const parentLines = [
+      {
+        step_index: 1,
+        created_at: "2026-12-22T10:00:00.000Z",
+        model: "gemini-helium-high",
+        input_tokens: 20_000,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+        tool_calls: [{ name: "read_file" }],
+      },
+      {
+        step_index: 2,
+        created_at: "2026-12-22T10:00:01.000Z",
+        content: `Read expense-report referencing ${unrelatedConv}`,
+      },
+      {
+        step_index: 3,
+        created_at: "2026-12-22T10:00:02.000Z",
+        content: `Created the following subagent:\n{\n  "conversationId": "${realSubConv}"\n}`,
+      },
+    ];
+    writeFileSync(parentTx, `${parentLines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+
+    runHook(
+      "expense-tracker.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: parentConv, artifactDirectoryPath: parentArt, transcriptPath: parentTx, hookEventName: "PostInvocation" },
+      coreRoot,
+    );
+
+    // Bug 5: append retried PLANNER_RESPONSE with duplicate/rewound step_index 1
+    parentLines.push({
+      step_index: 1,
+      created_at: "2026-12-22T10:00:10.000Z",
+      model: "gemini-helium-high",
+      input_tokens: 10_000,
+      cache_read_tokens: 0,
+      output_tokens: 0,
+    });
+    writeFileSync(parentTx, `${parentLines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    runHook(
+      "expense-tracker.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: parentConv, artifactDirectoryPath: parentArt, transcriptPath: parentTx, hookEventName: "PostInvocation" },
+      coreRoot,
+    );
+
+    const specDir = join(dir, ".sdd", "project", "specs", "FIX-001-calc-spec");
+    const report = JSON.parse(readFileSync(join(specDir, "expense-report.json"), "utf8"));
+    // Bug 1: only realSubConv rolled up, NOT unrelatedConv
+    expectEqual(report.subagents.map((s) => s.conversationId), [realSubConv], "Only real subagent should be rolled up");
+    // Bug 3: gemini-helium-high uses pricing.json (not default_fallback)
+    expectEqual(report.byModel[0].pricingSource, "pricing.json", "gemini-helium-high should match pricing.json");
+    // Bug 5: parent (20k + 10k retry) + real subagent (20k) = 50k @ $2/1M = $0.10
+    expectEqual(report.totals.costUsd, 0.1, "Retried duplicate step_index must be counted");
+
+    // Bug 4: taskSoftWarnUsd emits SDD Kit Task Spend Notice for active task T1
+    const taskWarnGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: parentConv, artifactDirectoryPath: parentArt, hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(
+      taskWarnGate.injectSteps.some((s) => /Task Spend Notice/.test(s.systemMessage?.systemMessage || "")),
+      true,
+      "taskSoftWarnUsd should emit Task Spend Notice",
+    );
+
+    // Bug 6a: budget.json hardCapBypass: false overrides stale state.budgetHardCapBypass: true
+    const statePath = join(specDir, "state.json");
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    state.budgetHardCapBypass = true;
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+
+    const updatedBudget = JSON.parse(readFileSync(budgetPath, "utf8"));
+    updatedBudget.specs["FIX-001"].budgetUsd = 0.05;
+    updatedBudget.specs["FIX-001"].hardCapBypass = false;
+    writeFileSync(budgetPath, JSON.stringify(updatedBudget, null, 2));
+
+    const bypassOverrideGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: parentConv, artifactDirectoryPath: parentArt, hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(bypassOverrideGate.terminationBehavior, "terminate", "budget.json hardCapBypass: false must override stale state.json true");
+
+    // Bug 2: unbound Free-Form session enforces adhoc warnAtUsd & enforce
+    writeFileSync(
+      unboundTx,
+      `${JSON.stringify({
+        step_index: 1,
+        created_at: "2026-12-22T11:00:00.000Z",
+        model: "gemini-helium-high",
+        input_tokens: 100_000,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+      })}\n`,
+    );
+    runHook(
+      "expense-tracker.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: unboundConv, artifactDirectoryPath: unboundArt, transcriptPath: unboundTx, hookEventName: "PostInvocation" },
+      coreRoot,
+    );
+
+    const unboundWarnGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: unboundConv, artifactDirectoryPath: unboundArt, hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(
+      unboundWarnGate.injectSteps.some((s) => /Ad-hoc Spend Notice/.test(s.systemMessage?.systemMessage || "")),
+      true,
+      "Unbound session must emit Ad-hoc Spend Notice when over warnAtUsd",
+    );
+
+    const enforceBudget = JSON.parse(readFileSync(budgetPath, "utf8"));
+    enforceBudget.adhoc.enforce = true;
+    writeFileSync(budgetPath, JSON.stringify(enforceBudget, null, 2));
+    const unboundStopGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, workspacePaths: [dir], conversationId: unboundConv, artifactDirectoryPath: unboundArt, hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(unboundStopGate.terminationBehavior, "terminate", "Unbound session must terminate when adhoc.enforce is true");
+
+    // Bug 6b: reset-adhoc removes ADHOC row from ledger.csv while keeping FIX-001
+    const ledgerBefore = readFileSync(join(dir, ".sdd", "project", "ledger.csv"), "utf8");
+    expectMatch(ledgerBefore, /^ADHOC,/m, "ledger.csv has ADHOC row before reset-adhoc");
+    runCli("sdd.mjs", ["budget", "reset-adhoc", "--dir", dir], dir, coreRoot);
+    const ledgerAfter = readFileSync(join(dir, ".sdd", "project", "ledger.csv"), "utf8");
+    expectEqual(/^ADHOC,/m.test(ledgerAfter), false, "reset-adhoc must remove ADHOC row from ledger.csv");
+    expectMatch(ledgerAfter, /^FIX-001,/m, "reset-adhoc must preserve spec rows in ledger.csv");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main() {
   testMultiStackInit();
   testGoAdapterAndCucumberTelemetry();
   testAiFactoryEnhancements();
   testLanguagePresetsAndPolyglotInit();
+  testGitBinAndPrefixInit();
+  testTasksAndBudgetCli();
+  testSessionFocusAndFreeForm();
+  testDiscoverSpecs();
+  testBudgetCalculationFixes();
 
   const tempRoot = mkdtempSync(join(tmpdir(), "sdd-kit-verify-v11-"));
   try {
@@ -465,8 +884,8 @@ function main() {
     runCli("sdd.mjs", ["new", "OLD-000", "prior", "--dir", tempRoot, "--budget", "2.0"], tempRoot, coreRoot);
     runCli("sdd.mjs", ["new", "TEST-001", "demo", "--dir", tempRoot, "--budget", "1.0", "--title", "Demo Feature"], tempRoot, coreRoot);
     const budgetDoc = JSON.parse(readFileSync(budgetPath, "utf8"));
-    expectEqual(budgetDoc.stories["OLD-000"].budgetUsd, 2.0, "sdd new must register OLD-000 in budget.json");
-    expectEqual(budgetDoc.stories["TEST-001"].budgetUsd, 1.0, "sdd new must register TEST-001 in budget.json");
+    expectEqual(budgetDoc.specs["OLD-000"].budgetUsd, 2.0, "sdd new must register OLD-000 in budget.json");
+    expectEqual(budgetDoc.specs["TEST-001"].budgetUsd, 1.0, "sdd new must register TEST-001 in budget.json");
 
     const oldState = JSON.parse(readFileSync(join(tempRoot, ".sdd", "project", "specs", "OLD-000-prior", "state.json"), "utf8"));
     expectEqual(oldState.active, false, "Prior active spec must be deactivated");
@@ -489,7 +908,13 @@ Feature: Demo feature
 `,
     );
 
-    // 4. Approve -> computes approvedHash; drift check passes
+    // 4. Focus conversation on TEST-001, approve -> computes approvedHash; drift check passes
+    runCli(
+      "sdd.mjs",
+      ["focus", "TEST-001", "--conversation", parentConvId, "--artifact-dir", artifactDir, "--dir", tempRoot],
+      tempRoot,
+      coreRoot,
+    );
     runCli("sdd.mjs", ["approve", "--dir", tempRoot], tempRoot, coreRoot);
     runCli("sdd.mjs", ["phase", "BUILD", "--dir", tempRoot], tempRoot, coreRoot);
     const approvedState = JSON.parse(readFileSync(statePath, "utf8"));
@@ -815,7 +1240,7 @@ Feature: Docs
     const stopGate = runHook("budget-gate.mjs", { ...common, hookEventName: "PreInvocation", invocationNum: 2 }, coreRoot);
     expectEqual(stopGate.terminationBehavior, "terminate");
 
-    process.stdout.write("All sdd-kit v1.3 checks passed.\n");
+    process.stdout.write("All sdd-kit checks passed.\n");
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

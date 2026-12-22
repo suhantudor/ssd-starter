@@ -15,6 +15,21 @@
       "cacheReadPer1M": 0.25,
       "outputPer1M": 15.0
     },
+    "gemini-helium": {
+      "inputPer1M": 2.0,
+      "cacheReadPer1M": 0.2,
+      "outputPer1M": 12.0
+    },
+    "gemini-carbon": {
+      "inputPer1M": 1.25,
+      "cacheReadPer1M": 0.125,
+      "outputPer1M": 10.0
+    },
+    "gemini-hydrogen": {
+      "inputPer1M": 0.3,
+      "cacheReadPer1M": 0.03,
+      "outputPer1M": 2.5
+    },
     "gemini-3": {
       "inputPer1M": 2.0,
       "cacheReadPer1M": 0.2,

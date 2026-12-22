@@ -1,16 +1,23 @@
 ---
 name: expense-reporting
-description: Explains how sdd-kit Expense Engine v2 tracks token costs, subagent rollups, rework/retry overhead, efficiency insights, and Playwright pass/fail scenario telemetry into expense-report.md and .sdd/project/ledger.csv.
+description: Explains how sdd-kit tracks token costs across Global, Spec, Task, and Ad-hoc Free-Form buckets using .sdd/project/budget.json, expense-report.json/.md, ledger.csv, and sdd budget.
 ---
 
-# Agent Execution Expense Reporting v2 (`sdd-kit`)
+# SDD Expense & Budget Reporting
 
-`expense-tracker.mjs` runs on `PostInvocation` and `Stop` hooks (or manually via CLI) to produce deterministic cost reports per active spec.
+All budgets live in `.sdd/project/budget.json` (`defaults`, `global`, `adhoc`, `specs`).
 
-## What Is Tracked
+## Spend Attribution
 
-- **Token Spend**: Separate uncached input (`input_tokens`), cached input (`cache_read_tokens`), and output (`output_tokens`) priced against `.sdd/core/scripts/pricing.json` + `.sdd/project/config.json` `"pricing"` overrides.
-- **Subagent Rollup**: Automatically discovers child subagent transcripts referenced by the parent conversation and rolls their invocations, tokens, failures, and spend into `totals.subagentCostUsd` and `subagents[]`.
-- **Rework / Retry Overhead**: Attributes model invocation spend immediately following any failed tool command (`exit_code !== 0`) to `totals.reworkCostUsd` and `totals.reworkInvocations`.
-- **Scenario Cost Efficiency**: Correlates `.feature` scenarios with `.sdd/.cache/last-results.json` to report `passedScenarios`, `failedScenarios`, `costPerScenarioUsd`, and `costPerPassingScenarioUsd`.
-- **Efficiency Insights**: Flags low cache hit rates (`<50%`), high rework ratios (`>=20%`), or expensive model usage during `BUILD`/`VERIFY` loops.
+- **Ad-hoc / Unbound (Free-Form)**: Conversations not focused on a spec track into `.sdd/.cache/adhoc-expense.json` and an `ADHOC` row in `ledger.csv`. They never consume or hit a spec budget cap.
+- **Task level**: When `sdd task start <T#>` is active on a spec, spend is recorded into `report.byTask[]`.
+- **Spec level**: Focused spec conversations (plus spawned subagents) write to `expense-report.json`/`.md` and enforce `specs.<ID>.budgetUsd ?? defaults.budgetUsd`.
+- **Global level**: Sums all specs + Ad-hoc spend.
+
+## CLI Commands
+
+- `sdd budget` — spend overview with progress bars and ad-hoc totals
+- `sdd budget set <global|default|adhoc|SPEC-ID> <usd>`
+- `sdd budget report [SPEC-ID|adhoc]` — breakdown by phase, task, model, rework, subagents, and efficiency hints
+- `sdd budget bypass <SPEC-ID> <on|off>`
+- `sdd budget reset-adhoc`

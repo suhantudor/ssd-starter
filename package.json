@@ -1,22 +1,30 @@
 {
-  "name": "sdd-starter",
-  "version": "1.3.0",
-  "private": true,
+  "name": "sdd-kit",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Reusable Spec-Driven Development kit (sdd-kit) plugin for Antigravity with Gherkin BDD adapters and agent expense reporting.",
+  "description": "Project-agnostic Spec-Driven Development kit with flat Specs/Tasks, agent-managed session binding, centralized budgets, brownfield discovery, executable Gherkin adapters, and CI gates.",
+  "bin": {
+    "sdd": "./bin/sdd.mjs",
+    "sdd-kit": "./bin/sdd.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suhantudor/ssd-starter.git"
+  },
   "scripts": {
-    "init": "node .sdd/core/installer/init.mjs",
-    "verify": "node .sdd/core/installer/verify-hooks.mjs",
+    "test": "node .sdd/core/installer/verify-hooks.mjs",
     "sdd": "node .sdd/core/scripts/sdd.mjs",
-    "sdd:status": "node .sdd/core/scripts/sdd.mjs status",
-    "sdd:audit": "node .sdd/core/scripts/sdd.mjs audit",
-    "sdd:pr-summary": "node .sdd/core/scripts/sdd.mjs pr-summary",
-    "sdd:verify": "node .sdd/core/scripts/sdd.mjs verify",
-    "sdd:coverage": "node .sdd/core/scripts/sdd.mjs coverage",
     "sdd:dashboard": "node .sdd/core/scripts/sdd.mjs dashboard",
-    "sdd:change": "node .sdd/core/scripts/sdd.mjs change",
+    "sdd:coverage": "node .sdd/core/scripts/sdd.mjs coverage",
+    "sdd:budget": "node .sdd/core/scripts/sdd.mjs budget",
+    "sdd:explain": "node .sdd/core/scripts/sdd.mjs explain",
+    "sdd:tree": "node .sdd/core/scripts/sdd.mjs tree",
+    "sdd:discover": "node .sdd/core/scripts/sdd.mjs discover",
+    "sdd:doctor": "node .sdd/core/scripts/sdd.mjs doctor",
     "sdd:context": "node .sdd/core/scripts/sdd.mjs context",
-    "sdd:ci": "node .sdd/core/scripts/ci-check.mjs",
-    "sdd:report": "node .sdd/core/scripts/expense-tracker.mjs"
+    "sdd:ci": "node .sdd/core/scripts/ci-check.mjs"
   }
 }

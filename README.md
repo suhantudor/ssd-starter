@@ -1,64 +1,149 @@
-# SDD Kit (`sdd-kit`)
+# `sdd-kit` (`ssd-starter`)
 
-A self-contained, project-agnostic **Spec-Driven Development (SDD)** plugin for Antigravity with a five-phase lifecycle CLI, SHA-256 spec drift detection, multi-language presets, executable Gherkin adapters, token/subagent expense tracking, and a CI gate.
+A self-contained, project-agnostic **Spec-Driven Development (SDD)** plugin for Antigravity with zero runtime dependencies (Node.js 20+).
 
-## Quick Setup (Node.js 20+)
+- **Flat Specs & Tasks**: Each folder under `.sdd/project/specs/<PREFIX>-001-<slug>/` is a domain spec (epic / feature / flow), broken down into atomic **Tasks** (`tasks.md`).
+- **Agent-Managed Spec Binding**: New conversations start in **Free-Form** mode so unrelated questions never hit a spec budget cap or pollute spec spend. The agent decides whether a request relates to a project spec, asks you to confirm only when it does, and binds the session internally for hooks.
+- **Centralized Budgets**: Track and enforce spend across **Task → Spec → Global** plus an isolated **Ad-hoc** bucket for Free-Form conversations in `.sdd/project/budget.json`.
+- **Brownfield Discovery**: Turn an existing codebase into domain specs and a `context-map.md` in one scan.
+- **Executable Verification**: Multi-stack Gherkin BDD adapters (`playwright-bdd`, `vitest-cucumber`, `pytest-bdd`, `godog`), SHA-256 spec drift detection, Clarify Gate, and CI checks.
 
-Clone `sdd-starter` once, then initialize any target repository (nothing is installed under `~/`):
+---
+
+## Quick Start
+
+Install directly from Git inside any repository:
 
 ```bash
-git clone <your-sdd-starter-repo-url> sdd-starter
+# Auto-detect languages, test runner, and ID prefix; adds "sdd" script to package.json
+npx github:suhantudor/ssd-starter init
 
-# Auto-detect languages & test runner
-node /path/to/sdd-starter/.sdd/core/installer/init.mjs --dir /path/to/your-project
+# Set an explicit ID prefix and run brownfield discovery immediately
+npx github:suhantudor/ssd-starter init --prefix APP --discover
 
-# Specify one or more languages explicitly (ts, js, go, python, rust, java, csharp, ruby)
-node /path/to/sdd-starter/.sdd/core/installer/init.mjs --dir /path/to/your-project --lang ts,go
-
-# Or use the 3-question guided setup
-node /path/to/sdd-starter/.sdd/core/installer/init.mjs --dir /path/to/your-project --interactive
+# Guided 3-question setup
+npx github:suhantudor/ssd-starter init --interactive
 ```
 
 Upgrade `.sdd/core/` later without touching `.sdd/project/`:
 
 ```bash
-node /path/to/sdd-starter/.sdd/core/installer/init.mjs --dir /path/to/your-project --upgrade-core
+npx github:suhantudor/ssd-starter upgrade-core
 ```
 
-### What Gets Installed
+---
 
-- `.agent/plugins.json` — Registers `.sdd/core` for the repository only
-- `.sdd/core/` — Replaceable engine (hooks, CLI, language presets, templates, pricing)
-- `.sdd/project/` — Project-owned `config.json`, `constitution.md`, `specs/`, `bdd/`, `dashboard.md`, and `ledger.csv`
-- `.sdd/.cache/` — Gitignored generated BDD files and test telemetry (`last-results.json`)
+## Architecture & Layers
 
-## Basic Workflow
+```text
+<your-repo>/
+├── .agent/
+│   └── plugins.json                    # Registers .sdd/core for this repository only
+└── .sdd/
+    ├── core/                           # LAYER 1: Replaceable Engine (upgraded cleanly)
+    │   ├── COMMANDS.md                 # Full offline command catalog
+    │   ├── plugin.json                 # Antigravity plugin manifest
+    │   ├── hooks.json                  # PreToolUse, PreInvocation, PostInvocation, Stop hooks
+    │   ├── rules/AGENTS.md             # Lifecycle & focus rules injected into agent context
+    │   ├── agents/                     # sdd-architect, sdd-qa, sdd-reviewer
+    │   ├── skills/                     # sdd-workflow, sdd-discover, gherkin-bdd, expense-reporting
+    │   ├── templates/                  # spec.md, tasks.md, changes.md, constitution.md, *.feature
+    │   └── scripts/                    # sdd.mjs, ci-check.mjs, hooks, pricing.json, lib/
+    │
+    ├── project/                        # LAYER 2: Project-Owned Specs & Knowledge (never overwritten)
+    │   ├── config.json                 # idPrefix, languages, guard, routing, bdd, conventions
+    │   ├── budget.json                 # Single source of truth for Global/Ad-hoc/Default/Spec budgets
+    │   ├── constitution.md             # Project invariants & stack rules
+    │   ├── context-map.md              # Generated map of specs, routes, schemas, services
+    │   ├── dashboard.md                # Generated rollup of phase, drift, coverage, and spend
+    │   ├── ledger.csv                  # Spend ledger (spec, adhoc)
+    │   ├── specs/
+    │   │   └── <PREFIX>-001-<slug>/
+    │   │       ├── state.json          # Phase, approvedHash, activeTask, changeHistory
+    │   │       ├── spec.md             # Technical contract (epic / feature / flow)
+    │   │       ├── tasks.md            # Atomic T1..Tn checklist (per-task spend)
+    │   │       ├── scenarios/*.feature # Executable Gherkin scenarios
+    │   │       ├── verification.json   # Immutable release evidence snapshot
+    │   │       └── expense-report.*    # Spend breakdown (byPhase, byTask, byModel, subagents)
+    │   └── bdd/                        # Adapter wiring & reusable step definitions
+    │
+    └── .cache/                         # LAYER 3: Gitignored Runtime State
+        ├── focus.json                  # Per-conversation focus bindings (unbound/adhoc/spec)
+        ├── adhoc-expense.json          # Isolated Free-Form spend tracker
+        ├── discovery-plan.json         # Latest `sdd discover --scan` plan
+        ├── bdd/                        # Generated BDD test output
+        └── last-results.json           # Test telemetry consumed by audit/verify/expense-tracker
+```
+
+| Layer | Responsibility | Key Files |
+| :--- | :--- | :--- |
+| **1. Core Engine** | Reusable CLI, hooks, templates, rules, skills, and offline command catalog. Safe to replace on `upgrade-core`. | `.sdd/core/`, `.sdd/core/COMMANDS.md`, `bin/sdd.mjs` |
+| **2. Specs & Knowledge** | Project-owned source of truth: Constitution → Specs (`tasks.md`, `scenarios/`), budgets, and reports. | `.sdd/project/specs/`, `budget.json`, `ledger.csv` |
+| **3. Runtime Hooks & Focus** | Intercepts agent tool calls & invocations per `conversationId` to isolate Free-Form chats from spec budgets and detect spec drift. | `phase-guard.mjs`, `budget-gate.mjs`, `expense-tracker.mjs`, `.sdd/.cache/focus.json` |
+| **4. Agents, Skills & CI Gate** | Role-specialized subagents, workflow skills, and automated PR verification. | `sdd-architect`, `sdd-qa`, `sdd-reviewer`, `sdd-discover`, `ci-check.mjs` |
+
+---
+
+## Free-Form Mode & Budgets
+
+Per-conversation session binding (`.sdd/.cache/focus.json`) is managed automatically by the agent and hooks after confirming spec relevance in chat — there is no manual CLI workflow.
+
+| Mode | How Entered | Spec Budget Enforced? | Phase Guard | Spend Bucket |
+| :--- | :--- | :--- | :--- | :--- |
+| **Unbound (default)** | Every new chat | No — agent evaluates spec relevance quietly | Advisory hint (or deny in `strict` mode) | `ADHOC` |
+| **Ad-hoc (Free-Form)** | Agent keeps/marks unrelated chat ad-hoc | No (optional `adhoc.warnAtUsd` notice) | Allows protected paths | `ADHOC` |
+| **Spec Binding** | Agent binds internally after user confirms (or via `sdd new` / `sdd change` / `sdd task start`) | Yes — Spec (+ optional Global) | Checks approval & drift for **that spec only** | Spec `expense-report.*` (`byTask[]`) |
+
+```text
+Task (byTask[] inside spec report via `sdd task start T1`)
+  └── Spec (.sdd/project/specs/<ID>-<slug>/expense-report.json)
+        └── Global (all Specs + Ad-hoc)
+
+Ad-hoc / Free-Form (.sdd/.cache/adhoc-expense.json) ── isolated row in ledger.csv
+```
+
+---
+
+## Command Reference
+
+Full syntax, flags, and examples are documented in **[docs/commands.md](docs/commands.md)** (and shipped offline inside every repo at **[.sdd/core/COMMANDS.md](.sdd/core/COMMANDS.md)**) and via live CLI help:
 
 ```bash
-node .sdd/core/scripts/sdd.mjs new FEAT-001 user-auth --surfaces api,ui
-node .sdd/core/scripts/sdd.mjs phase SCENARIOS
-node .sdd/core/scripts/sdd.mjs approve
-node .sdd/core/scripts/sdd.mjs phase TESTS
-node .sdd/core/scripts/sdd.mjs phase BUILD
-node .sdd/core/scripts/sdd.mjs phase VERIFY
-node .sdd/core/scripts/sdd.mjs audit
-node .sdd/core/scripts/sdd.mjs phase DONE --run-checks
+node .sdd/core/scripts/sdd.mjs help
+node .sdd/core/scripts/sdd.mjs help budget
+node .sdd/core/scripts/sdd.mjs commands --json
 ```
 
-## Documentation
-
-| Guide | Covers |
+| Category | Commands |
 | :--- | :--- |
-| [Installation & Setup](docs/installation-and-setup.md) | Architecture tree, all `init.mjs` flags, interactive setup, and all 8 language presets (`--lang`, polyglot merging, `--upgrade-core`, `--force`) |
-| [Configuration Reference](docs/configuration.md) | Minimal vs. full `.sdd/project/config.json`, all defaults, `guard`, `routing`, `budget`, `coverage`, `conventions`, `pricing`, `state.json`, and `constitution.md` |
-| [Lifecycle CLI](docs/lifecycle-cli.md) | All 12 `sdd.mjs` commands and flags (`new`, `change`, `phase`, `approve`, `status`, `audit`, `verify`, `coverage`, `dashboard`, `context`, `pr-summary`, `upgrade`) |
-| [BDD Adapters & Gherkin](docs/bdd-adapters.md) | Setup & wiring for `playwright-bdd`, `vitest-cucumber`, `pytest-bdd`, `godog`, and `none`, plus scenario surfaces and tagging rules |
-| [Guardrails, Hooks & Expense Engine](docs/expense-and-guardrails.md) | `phase-guard.mjs`, `budget-gate.mjs`, `expense-tracker.mjs`, subagent/rework attribution, efficiency hints, and `ledger.csv` |
-| [CI/CD Gate, Agents & Testing](docs/ci-and-agents.md) | `ci-check.mjs` flags & GitHub Actions workflow, `sdd-architect` / `sdd-qa` / `sdd-reviewer` subagents, and self-tests |
-| [Bundled Example Specs](.sdd/project/README.md) | Working example specs (`SDD-001`, `SDD-002`, `SDD-003`) with generated reports, `verification.json`, `dashboard.md`, and `ledger.csv` |
+| **Installer & Maintenance** | `npx github:suhantudor/ssd-starter init`, `upgrade-core`, `sdd upgrade`, `sdd doctor` |
+| **Brownfield Discovery** | `sdd discover --scan \| --scaffold \| --enrich \| --diff` |
+| **Specs & Tasks** | `sdd new [<ID>] <slug>`, `sdd task list \| add \| start \| done` |
+| **Lifecycle & Verification** | `sdd change`, `sdd approve`, `sdd phase`, `sdd status`, `sdd audit`, `sdd verify`, `sdd pr-summary` |
+| **Understanding & Reports** | `sdd explain [ID \| /route \| file]`, `sdd tree [--budget] [--tasks]`, `sdd search`, `sdd coverage`, `sdd dashboard`, `sdd context` |
+| **Budgets** | `sdd budget [show]`, `sdd budget set`, `sdd budget report`, `sdd budget bypass`, `sdd budget reset-adhoc` |
+| **Help & CI** | `sdd help [command]`, `sdd commands [--json]`, `node .sdd/core/scripts/ci-check.mjs` |
+
+---
+
+## Documentation Index
+
+| Document | Covers |
+| :--- | :--- |
+| **[docs/commands.md](docs/commands.md)** | Full CLI commands reference with flags and examples |
+| **[.sdd/core/COMMANDS.md](.sdd/core/COMMANDS.md)** | Offline copy of the command reference shipped inside every repo |
+| [docs/installation-and-setup.md](docs/installation-and-setup.md) | Git `npx` install, `init.mjs` flags, upgrading, and language presets |
+| [docs/configuration.md](docs/configuration.md) | Full `config.json` and `budget.json` reference |
+| [docs/lifecycle-cli.md](docs/lifecycle-cli.md) | Lifecycle CLI command guide |
+| [docs/bdd-adapters.md](docs/bdd-adapters.md) | Wiring `playwright-bdd`, `vitest-cucumber`, `pytest-bdd`, and `godog` |
+| [docs/expense-and-guardrails.md](docs/expense-and-guardrails.md) | Agent-managed session binding, hooks, Free-Form isolation, budgets, and `ledger.csv` |
+| [docs/ci-and-agents.md](docs/ci-and-agents.md) | `ci-check.mjs`, subagents, skills, and self-tests |
+| [.sdd/project/README.md](.sdd/project/README.md) | Bundled example specs (`SDD-001`, `SDD-002`, `SDD-003`) |
 
 ## Self-Test
 
 ```bash
+npm test
+# or
 node .sdd/core/installer/verify-hooks.mjs
 ```

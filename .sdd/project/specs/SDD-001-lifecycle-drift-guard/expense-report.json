@@ -141,5 +141,6 @@
       "missingSpecTags": 0
     }
   },
-  "efficiencyHints": []
+  "efficiencyHints": [],
+  "scopeType": "spec"
 }
