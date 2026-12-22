@@ -7,6 +7,7 @@ A self-contained, project-agnostic **Spec-Driven Development (SDD)** plugin for 
 - **Centralized Budgets**: Track and enforce spend across **Task → Spec → Global** plus an isolated **Ad-hoc** bucket for Free-Form conversations in `.sdd/project/budget.json`.
 - **Brownfield Discovery**: Turn an existing codebase into domain specs and a `context-map.md` in one scan.
 - **Executable Verification**: Multi-stack Gherkin BDD adapters (`playwright-bdd`, `vitest-cucumber`, `pytest-bdd`, `godog`), SHA-256 spec drift detection, Clarify Gate, and CI checks.
+- **Real-World Examples**: Explore **[examples/README.md](examples/README.md)** (`examples/pulsebill/`, specs `BILL-001`–`BILL-004`) to see every core template and lifecycle stage in action.
 
 ---
 
@@ -138,7 +139,8 @@ node .sdd/core/scripts/sdd.mjs commands --json
 | [docs/bdd-adapters.md](docs/bdd-adapters.md) | Wiring `playwright-bdd`, `vitest-cucumber`, `pytest-bdd`, and `godog` |
 | [docs/expense-and-guardrails.md](docs/expense-and-guardrails.md) | Agent-managed session binding, hooks, Free-Form isolation, budgets, and `ledger.csv` |
 | [docs/ci-and-agents.md](docs/ci-and-agents.md) | `ci-check.mjs`, subagents, skills, and self-tests |
-| [.sdd/project/README.md](.sdd/project/README.md) | Bundled example specs (`SDD-001`, `SDD-002`, `SDD-003`) |
+| **[examples/README.md](examples/README.md)** | Full PulseBill (`BILL`) walkthrough covering all 13 core templates & lifecycle stages |
+| [.sdd/project/README.md](.sdd/project/README.md) | Root `.sdd/project/` workspace guide (links to `examples/pulsebill/`) |
 
 ## Self-Test
 

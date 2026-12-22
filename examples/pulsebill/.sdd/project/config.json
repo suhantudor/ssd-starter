@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "version": 1,
+  "enabled": true,
+  "projectName": "pulsebill",
+  "idPrefix": "BILL",
+  "languages": [
+    "ts"
+  ],
+  "specsDir": ".sdd/project/specs",
+  "budgetFile": ".sdd/project/budget.json",
+  "ledgerFile": ".sdd/project/ledger.csv",
+  "focus": {
+    "requireConfirmation": true
+  },
+  "guard": {
+    "mode": "advisory",
+    "protectedPaths": [
+      "src/",
+      "drizzle/"
+    ],
+    "strictPaths": [
+      "src/lib/auth/",
+      "src/app/api/webhooks/"
+    ]
+  },
+  "routing": {
+    "SPEC": "pro",
+    "SCENARIOS": "pro",
+    "TESTS": "fast",
+    "BUILD": "fast",
+    "VERIFY": "fast",
+    "REVIEW": "pro"
+  },
+  "bdd": {
+    "adapter": "playwright-bdd",
+    "scopes": [
+      "@web",
+      "@customer",
+      "@admin"
+    ],
+    "resultsFile": ".sdd/.cache/last-results.json",
+    "runCommand": "npx bddgen && npx playwright test"
+  },
+  "conventions": {
+    "architectureDocs": [
+      "README.md"
+    ],
+    "implementationSkills": [],
+    "errorCodePattern": "^ERR_BILL_[A-Z0-9_]+$",
+    "verifyCommands": [
+      "npx tsc --noEmit",
+      "npm run lint",
+      "npm test"
+    ]
+  }
+}

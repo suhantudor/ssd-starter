@@ -19,4 +19,4 @@
 ## 3. Verification & Quality Gates
 
 - All core changes must pass `node .sdd/core/installer/verify-hooks.mjs`.
-- Bundled example specs under `.sdd/project/specs/` must remain drift-free (`sdd doctor`).
+- Specs under `.sdd/project/specs/` and example specs under `examples/pulsebill/` must remain drift-free (`sdd doctor` / `sdd audit`).

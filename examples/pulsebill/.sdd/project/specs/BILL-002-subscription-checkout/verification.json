@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "1.2.0",
+  "specId": "BILL-002",
+  "featureSlug": "subscription-checkout",
+  "phase": "DONE",
+  "verifiedAt": "2026-12-19T18:50:00.000Z",
+  "git": {
+    "commit": "c48b7120e5f19a3d6b042c7891ef02a3b4c5d6e7",
+    "shortCommit": "c48b712",
+    "branch": "main",
+    "dirty": false
+  },
+  "spec": {
+    "approved": true,
+    "approvedHash": "494b036d5a5632c3ef310c7f352e311d8423714e076219bf019661de0fff6251",
+    "currentHash": "494b036d5a5632c3ef310c7f352e311d8423714e076219bf019661de0fff6251",
+    "drifted": false
+  },
+  "scenarios": {
+    "defined": 15,
+    "hasResults": true,
+    "executed": 15,
+    "passed": 15,
+    "failed": 0,
+    "skipped": 0,
+    "negativeTags": [
+      "@auth",
+      "@conflict",
+      "@not-found",
+      "@security",
+      "@validation"
+    ],
+    "featureFiles": [
+      "api.feature",
+      "flows.feature",
+      "security.feature",
+      "ui.feature",
+      "webhooks.feature"
+    ]
+  },
+  "verifyCommands": [
+    {
+      "command": "npx tsc --noEmit",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 3420
+    },
+    {
+      "command": "npm run lint",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 2650
+    },
+    {
+      "command": "npm test",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 14310
+    }
+  ],
+  "expense": {
+    "spentUsd": 6.84,
+    "reworkCostUsd": 0.72,
+    "subagentCostUsd": 1.38,
+    "cacheHitRatePct": 82.96
+  },
+  "verdict": "verified"
+}

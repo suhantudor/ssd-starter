@@ -1,0 +1,14 @@
+{
+  "specId": "BILL-004",
+  "featureSlug": "team-seat-management",
+  "active": false,
+  "phase": "SPEC",
+  "approved": false,
+  "approvedAt": null,
+  "approvedHash": null,
+  "activeTask": null,
+  "budgetUsd": 10,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false
+}

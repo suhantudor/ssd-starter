@@ -1,0 +1,23 @@
+{
+  "specId": "BILL-001",
+  "featureSlug": "pricing-and-plans",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-22T23:16:04.178Z",
+  "approvedHash": "44cff683cbcd921c031fcc34bbc22fcff6dbca70fa594853a9fe7dcb541b14b3",
+  "activeTask": null,
+  "budgetUsd": 12,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "changeHistory": [
+    {
+      "number": 1,
+      "title": "Annual billing toggle & EUR currency pricing",
+      "reason": "Support EU enterprise prospects requesting annual quotes in EUR alongside USD monthly plans.",
+      "openedAt": "2026-12-18T11:15:00.000Z",
+      "previousApprovedHash": "8f2b1c4d9a70e63521f8a4b0c3d2e1f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3"
+    }
+  ]
+}

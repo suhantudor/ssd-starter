@@ -20,15 +20,5 @@
     "warnAtUsd": 10,
     "enforce": false
   },
-  "specs": {
-    "SDD-001": {
-      "budgetUsd": 20
-    },
-    "SDD-002": {
-      "budgetUsd": 20
-    },
-    "SDD-003": {
-      "budgetUsd": 20
-    }
-  }
+  "specs": {}
 }

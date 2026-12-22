@@ -1,0 +1,204 @@
+{
+  "schemaVersion": "1.1.0",
+  "specId": "BILL-002",
+  "featureSlug": "subscription-checkout",
+  "status": "DONE",
+  "conversationIds": [
+    "20000002-0001-4001-8001-000000000001",
+    "20000002-0001-4001-8001-000000000002",
+    "20000002-0001-4001-8001-000000000003"
+  ],
+  "generatedAt": "2026-12-19T18:45:22.000Z",
+  "currency": "USD",
+  "budget": {
+    "limitUsd": 18,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "spentUsd": 6.84,
+    "utilizationPct": 38,
+    "status": "within_budget"
+  },
+  "totals": {
+    "modelInvocations": 29,
+    "toolCalls": 58,
+    "failedToolCalls": 1,
+    "wallClockSeconds": 1120,
+    "inputTokens": 920000,
+    "cacheReadTokens": 4480000,
+    "outputTokens": 186000,
+    "cacheHitRatePct": 82.96,
+    "reworkInvocations": 2,
+    "reworkCostUsd": 0.72,
+    "subagentCostUsd": 1.38,
+    "costUsd": 6.84
+  },
+  "byPhase": [
+    {
+      "phase": "SPEC",
+      "invocations": 4,
+      "toolCalls": 7,
+      "failedToolCalls": 0,
+      "inputTokens": 140000,
+      "cacheReadTokens": 480000,
+      "outputTokens": 24000,
+      "durationSeconds": 150,
+      "costUsd": 1.12
+    },
+    {
+      "phase": "SCENARIOS",
+      "invocations": 6,
+      "toolCalls": 11,
+      "failedToolCalls": 0,
+      "inputTokens": 185000,
+      "cacheReadTokens": 830000,
+      "outputTokens": 35000,
+      "durationSeconds": 225,
+      "costUsd": 1.54
+    },
+    {
+      "phase": "TESTS",
+      "invocations": 5,
+      "toolCalls": 10,
+      "failedToolCalls": 0,
+      "inputTokens": 135000,
+      "cacheReadTokens": 710000,
+      "outputTokens": 28000,
+      "durationSeconds": 175,
+      "costUsd": 0.84
+    },
+    {
+      "phase": "BUILD",
+      "invocations": 9,
+      "toolCalls": 21,
+      "failedToolCalls": 1,
+      "inputTokens": 310000,
+      "cacheReadTokens": 1620000,
+      "outputTokens": 69000,
+      "durationSeconds": 390,
+      "costUsd": 2.38
+    },
+    {
+      "phase": "VERIFY",
+      "invocations": 5,
+      "toolCalls": 9,
+      "failedToolCalls": 0,
+      "inputTokens": 150000,
+      "cacheReadTokens": 840000,
+      "outputTokens": 30000,
+      "durationSeconds": 180,
+      "costUsd": 0.96
+    }
+  ],
+  "byModel": [
+    {
+      "model": "gemini-4-neon",
+      "pricingSource": "pricing.json",
+      "invocations": 15,
+      "inputTokens": 520000,
+      "cacheReadTokens": 2280000,
+      "outputTokens": 98000,
+      "costUsd": 4.92
+    },
+    {
+      "model": "gemini-2.5-flash",
+      "pricingSource": "pricing.json",
+      "invocations": 14,
+      "inputTokens": 400000,
+      "cacheReadTokens": 2200000,
+      "outputTokens": 88000,
+      "costUsd": 1.92
+    }
+  ],
+  "byTask": [
+    {
+      "taskId": "T1",
+      "invocations": 3,
+      "toolCalls": 6,
+      "failedToolCalls": 0,
+      "costUsd": 0.72
+    },
+    {
+      "taskId": "T2",
+      "invocations": 4,
+      "toolCalls": 8,
+      "failedToolCalls": 0,
+      "costUsd": 0.94
+    },
+    {
+      "taskId": "T3",
+      "invocations": 6,
+      "toolCalls": 13,
+      "failedToolCalls": 0,
+      "costUsd": 1.38
+    },
+    {
+      "taskId": "T4",
+      "invocations": 6,
+      "toolCalls": 12,
+      "failedToolCalls": 1,
+      "costUsd": 1.62
+    },
+    {
+      "taskId": "T5",
+      "invocations": 5,
+      "toolCalls": 10,
+      "failedToolCalls": 0,
+      "costUsd": 1.22
+    },
+    {
+      "taskId": "T6",
+      "invocations": 5,
+      "toolCalls": 9,
+      "failedToolCalls": 0,
+      "costUsd": 0.96
+    }
+  ],
+  "subagents": [
+    {
+      "conversationId": "20000002-0001-4001-8001-000000000002",
+      "invocations": 4,
+      "toolCalls": 7,
+      "failedToolCalls": 0,
+      "inputTokens": 95000,
+      "cacheReadTokens": 470000,
+      "outputTokens": 19000,
+      "costUsd": 0.64
+    },
+    {
+      "conversationId": "20000002-0001-4001-8001-000000000003",
+      "invocations": 3,
+      "toolCalls": 6,
+      "failedToolCalls": 0,
+      "inputTokens": 110000,
+      "cacheReadTokens": 520000,
+      "outputTokens": 21000,
+      "costUsd": 0.74
+    }
+  ],
+  "scenarioMetrics": {
+    "totalScenarios": 15,
+    "executedScenarios": 15,
+    "passedScenarios": 15,
+    "failedScenarios": 0,
+    "skippedScenarios": 0,
+    "unexecutedScenarios": 0,
+    "costPerScenarioUsd": 0.456,
+    "costPerPassingScenarioUsd": 0.456,
+    "contractCoverage": {
+      "hasHappyPath": true,
+      "negativeTagsFound": [
+        "@auth",
+        "@conflict",
+        "@not-found",
+        "@security",
+        "@validation"
+      ],
+      "missingScopeTags": 0,
+      "missingSpecTags": 0
+    }
+  },
+  "efficiencyHints": [
+    "Rework overhead ($0.7200, 10.5% of total spend) followed a failed raw-body signature test during T4; run targeted webhook tests before full Playwright runs."
+  ],
+  "scopeType": "spec"
+}

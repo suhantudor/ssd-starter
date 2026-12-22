@@ -7,27 +7,28 @@
   - `config.json`: Prefix (`SDD`), guard mode (`advisory`), protected paths (`.sdd/core/`), agent-managed spec binding, BDD scopes (`@cli`, `@hooks`, `@adapter`), and verification command.
   - `budget.json`: Single source of truth for Global, Ad-hoc, Default, and Spec budgets.
   - `constitution.md`: Project invariants and verification gates.
-  - `specs/<ID>-<slug>/`: Domain specs containing `state.json`, `spec.md`, `tasks.md`, `scenarios/*.feature`, `verification.json`, and `expense-report.{json,md}`.
+  - `specs/`: Clean directory reserved for future specs authored for `sdd-kit` itself.
   - `context-map.md` / `dashboard.md` / `ledger.csv`: Generated maps, executive rollup, and spend ledger.
 - **Cache (`.sdd/.cache/`)**: Gitignored runtime state (`focus.json`, `adhoc-expense.json`, `discovery-plan.json`, generated BDD files, and `last-results.json`).
 
 ## Example Specs
 
-| Spec | Phase | Tasks | Verification | Demonstrates |
-| :--- | :--- | :--- | :--- | :--- |
-| `SDD-001` (`lifecycle-drift-guard`) | `DONE` | 3/3 | `verified` | Full lifecycle, SHA-256 `approvedHash` drift detection, multi-model spend + subagent rollup. |
-| `SDD-002` (`multi-stack-adapters`) | `DONE` | 3/3 | `verified` | `Scenario Outline` expansion, `@adapter` & `@cli` coverage (`100%`), Cucumber JSON telemetry, and rework insights. |
-| `SDD-003` (`budget-gate-alerts`) | `SCENARIOS` | 1/3 | `unverified` | In-progress draft awaiting human approval (`sdd approve`) with pending `tasks.md` items. |
+For full, runnable real-world example specs covering **all 13 templates** in `.sdd/core/templates/` (web, API, UI, flow, accessibility, SEO, security, webhook, integration, and CLI surfaces across every lifecycle stage), see **[examples/README.md](../../examples/README.md)** (`examples/pulsebill/`, specs `BILL-001`–`BILL-004`).
 
-## Inspecting the Examples
+```bash
+# Inspect the PulseBill example specs
+node .sdd/core/scripts/sdd.mjs tree --budget --tasks --dir examples/pulsebill
+node .sdd/core/scripts/sdd.mjs budget --dir examples/pulsebill
+node .sdd/core/scripts/sdd.mjs explain BILL-001 --dir examples/pulsebill
+node .sdd/core/scripts/sdd.mjs audit --spec BILL-001 --dir examples/pulsebill
+```
+
+## Inspecting This Root Workspace
 
 ```bash
 npm run sdd:doctor
-npm run sdd:tree -- --budget --tasks
-npm run sdd:budget
-npm run sdd:explain -- SDD-001
 npm run sdd:dashboard
 npm run sdd:context
-npm run sdd:coverage
+npm run sdd:budget
 npm test
 ```
