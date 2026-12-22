@@ -6,7 +6,7 @@
   "approved": false,
   "approvedAt": null,
   "approvedHash": null,
-  "budgetUsd": 3,
+  "budgetUsd": 20,
   "softWarnPct": 75,
   "hardStopPct": 100,
   "budgetHardCapBypass": false

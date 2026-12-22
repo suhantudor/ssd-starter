@@ -460,8 +460,13 @@ function main() {
     }
 
     // 3. sdd.mjs new creates active spec, deactivating any prior active spec
+    const budgetPath = join(tempRoot, ".sdd", "project", "budget.json");
+    expectEqual(existsSync(budgetPath), true, "init.mjs must scaffold .sdd/project/budget.json");
     runCli("sdd.mjs", ["new", "OLD-000", "prior", "--dir", tempRoot, "--budget", "2.0"], tempRoot, coreRoot);
     runCli("sdd.mjs", ["new", "TEST-001", "demo", "--dir", tempRoot, "--budget", "1.0", "--title", "Demo Feature"], tempRoot, coreRoot);
+    const budgetDoc = JSON.parse(readFileSync(budgetPath, "utf8"));
+    expectEqual(budgetDoc.stories["OLD-000"].budgetUsd, 2.0, "sdd new must register OLD-000 in budget.json");
+    expectEqual(budgetDoc.stories["TEST-001"].budgetUsd, 1.0, "sdd new must register TEST-001 in budget.json");
 
     const oldState = JSON.parse(readFileSync(join(tempRoot, ".sdd", "project", "specs", "OLD-000-prior", "state.json"), "utf8"));
     expectEqual(oldState.active, false, "Prior active spec must be deactivated");

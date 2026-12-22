@@ -9,6 +9,7 @@ export const DEFAULT_PROJECT_CONFIG = {
   schemaVersion: 1,
   enabled: true,
   specsDir: ".sdd/project/specs",
+  budgetFile: ".sdd/project/budget.json",
   ledgerFile: ".sdd/project/ledger.csv",
   languages: [],
   guard: {
@@ -25,7 +26,7 @@ export const DEFAULT_PROJECT_CONFIG = {
     REVIEW: "pro",
   },
   budget: {
-    defaultUsd: 5.0,
+    defaultUsd: 20.0,
     softWarnPct: 75,
     hardStopPct: 100,
   },
@@ -522,16 +523,111 @@ export function parseTestResults(workspaceDir, projectConfig, specId, specDir) {
 
 export const parsePlaywrightResults = parseTestResults;
 
-export function loadPricing(scriptsDir, projectConfig) {
+export function resolveBudgetFilePath(workspaceDir, projectConfig) {
+  return resolve(workspaceDir, projectConfig?.budgetFile || ".sdd/project/budget.json");
+}
+
+export function loadBudgetConfig(workspaceDir, projectConfig) {
+  const fallback = {
+    currency: "USD",
+    defaults: {
+      budgetUsd: Number(projectConfig?.budget?.defaultUsd ?? 20.0),
+      softWarnPct: Number(projectConfig?.budget?.softWarnPct ?? 75),
+      hardStopPct: Number(projectConfig?.budget?.hardStopPct ?? 100),
+      hardCapBypass: false,
+    },
+    global: {
+      maxTotalUsd: 400.0,
+      softWarnPct: 75,
+      hardStopPct: 100,
+      enforce: false,
+    },
+    stories: {},
+  };
+
+  if (!workspaceDir) {
+    return fallback;
+  }
+
+  const raw = readJsonSafe(resolveBudgetFilePath(workspaceDir, projectConfig), null);
+  if (!raw || typeof raw !== "object") {
+    return fallback;
+  }
+
+  const rawDefaults = raw.defaults && typeof raw.defaults === "object" ? raw.defaults : {};
+  const rawGlobal = raw.global && typeof raw.global === "object" ? raw.global : {};
+  const rawStories = raw.stories && typeof raw.stories === "object" ? raw.stories : {};
+
+  return {
+    currency: typeof raw.currency === "string" ? raw.currency : fallback.currency,
+    defaults: {
+      budgetUsd: Number(rawDefaults.budgetUsd ?? fallback.defaults.budgetUsd),
+      softWarnPct: Number(rawDefaults.softWarnPct ?? fallback.defaults.softWarnPct),
+      hardStopPct: Number(rawDefaults.hardStopPct ?? fallback.defaults.hardStopPct),
+      hardCapBypass: Boolean(rawDefaults.hardCapBypass ?? fallback.defaults.hardCapBypass),
+    },
+    global: {
+      maxTotalUsd: Number(rawGlobal.maxTotalUsd ?? fallback.global.maxTotalUsd),
+      softWarnPct: Number(rawGlobal.softWarnPct ?? fallback.global.softWarnPct),
+      hardStopPct: Number(rawGlobal.hardStopPct ?? fallback.global.hardStopPct),
+      enforce: Boolean(rawGlobal.enforce ?? fallback.global.enforce),
+    },
+    stories: rawStories,
+  };
+}
+
+export function resolveSpecBudget(workspaceDir, projectConfig, specId, state = null) {
+  const budgetConfig = loadBudgetConfig(workspaceDir, projectConfig);
+  const story =
+    specId && budgetConfig.stories && typeof budgetConfig.stories[specId] === "object"
+      ? budgetConfig.stories[specId]
+      : {};
+  const defaults = budgetConfig.defaults;
+
+  const budgetUsd = Number(
+    story.budgetUsd ?? defaults.budgetUsd ?? state?.budgetUsd ?? projectConfig?.budget?.defaultUsd ?? 20.0,
+  );
+  const softWarnPct = Number(
+    story.softWarnPct ?? defaults.softWarnPct ?? state?.softWarnPct ?? projectConfig?.budget?.softWarnPct ?? 75,
+  );
+  const hardStopPct = Number(
+    story.hardStopPct ?? defaults.hardStopPct ?? state?.hardStopPct ?? projectConfig?.budget?.hardStopPct ?? 100,
+  );
+  const hardCapBypass = Boolean(
+    story.hardCapBypass === true || state?.budgetHardCapBypass === true || defaults.hardCapBypass === true,
+  );
+
+  return { budgetUsd, softWarnPct, hardStopPct, hardCapBypass };
+}
+
+export function resolveGlobalBudget(workspaceDir, projectConfig) {
+  return loadBudgetConfig(workspaceDir, projectConfig).global;
+}
+
+export function upsertStoryBudget(workspaceDir, projectConfig, specId, budgetUsd) {
+  const budgetPath = resolveBudgetFilePath(workspaceDir, projectConfig);
+  const existing = readJsonSafe(budgetPath, null);
+  const base = existing && typeof existing === "object" ? existing : loadBudgetConfig(workspaceDir, projectConfig);
+  if (!base.stories || typeof base.stories !== "object") {
+    base.stories = {};
+  }
+  const prev = base.stories[specId] && typeof base.stories[specId] === "object" ? base.stories[specId] : {};
+  base.stories[specId] = { ...prev, budgetUsd: Number(budgetUsd) };
+  writeJsonSafe(budgetPath, base);
+}
+
+export function loadPricing(scriptsDir, projectConfig, workspaceDir = null) {
   const pricingPath = join(scriptsDir, "pricing.json");
   const basePricing = readJsonSafe(pricingPath, {
     currency: "USD",
-    defaultBudgetUsd: 5.0,
+    defaultBudgetUsd: 20.0,
     softWarnPct: 75,
     hardStopPct: 100,
     defaultRate: { inputPer1M: 2.0, cacheReadPer1M: 0.25, outputPer1M: 10.0 },
     models: {},
   });
+
+  const budgetDefaults = workspaceDir ? loadBudgetConfig(workspaceDir, projectConfig).defaults : null;
 
   const projectModels = projectConfig?.pricing?.models;
   const mergedModels = {
@@ -541,9 +637,11 @@ export function loadPricing(scriptsDir, projectConfig) {
 
   return {
     ...basePricing,
-    defaultBudgetUsd: Number(projectConfig?.budget?.defaultUsd ?? basePricing.defaultBudgetUsd ?? 5.0),
-    softWarnPct: Number(projectConfig?.budget?.softWarnPct ?? basePricing.softWarnPct ?? 75),
-    hardStopPct: Number(projectConfig?.budget?.hardStopPct ?? basePricing.hardStopPct ?? 100),
+    defaultBudgetUsd: Number(
+      budgetDefaults?.budgetUsd ?? projectConfig?.budget?.defaultUsd ?? basePricing.defaultBudgetUsd ?? 20.0,
+    ),
+    softWarnPct: Number(budgetDefaults?.softWarnPct ?? projectConfig?.budget?.softWarnPct ?? basePricing.softWarnPct ?? 75),
+    hardStopPct: Number(budgetDefaults?.hardStopPct ?? projectConfig?.budget?.hardStopPct ?? basePricing.hardStopPct ?? 100),
     defaultRate: projectConfig?.pricing?.defaultRate || basePricing.defaultRate,
     models: mergedModels,
   };
@@ -1387,7 +1485,7 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     const report = readJsonSafe(join(specDir, "expense-report.json"), null);
     const spent = report ? Number(report?.totals?.costUsd ?? 0) : null;
     const rework = report ? Number(report?.totals?.reworkCostUsd ?? 0) : null;
-    const limit = Number(state.budgetUsd ?? projectConfig?.budget?.defaultUsd ?? 5.0);
+    const limit = resolveSpecBudget(workspaceDir, projectConfig, state.specId, state).budgetUsd;
 
     if (report) {
       reportedSpecs += 1;

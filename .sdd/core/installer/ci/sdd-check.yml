@@ -21,7 +21,7 @@ jobs:
         run: yarn bdd:gen
 
       - name: Run SDD CI Gate
-        run: node .sdd/core/scripts/ci-check.mjs --max-budget 5.0
+        run: node .sdd/core/scripts/ci-check.mjs --max-budget 20.0
 
       - name: Append SDD Summary to Job Summary
         if: always()

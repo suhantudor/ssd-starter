@@ -13,15 +13,17 @@ import {
   inspectFeatureFiles,
   inspectTasksFile,
   listAllSpecs,
-  loadPricing,
+  loadBudgetConfig,
   loadProjectConfig,
   parsePlaywrightResults,
   readJsonSafe,
   renderContextMapMarkdown,
   renderDashboardMarkdown,
   resolveProjectConfigPath,
+  resolveSpecBudget,
   scanSurfaceCoverage,
   upsertExpenseLedgerCsv,
+  upsertStoryBudget,
   VALID_PHASES,
   writeJsonSafe,
 } from "./lib/sdd-utils.mjs";
@@ -139,8 +141,8 @@ function cmdNew(workspaceDir, config, args, flags) {
   }
   const surfaces = parseSurfacesFlag(flags.surfaces);
 
-  const pricing = loadPricing(import.meta.dirname, config);
-  const budgetUsd = flags.budget ? Number(flags.budget) : pricing.defaultBudgetUsd;
+  const budgetConfig = loadBudgetConfig(workspaceDir, config);
+  const budgetUsd = flags.budget ? Number(flags.budget) : budgetConfig.defaults.budgetUsd;
   const specsRoot = resolve(workspaceDir, config.specsDir || ".sdd/project/specs");
   const specDir = join(specsRoot, `${specId}-${featureSlug}`);
   if (existsSync(specDir) && !flags.force) {
@@ -165,11 +167,12 @@ function cmdNew(workspaceDir, config, args, flags) {
     approvedAt: null,
     approvedHash: null,
     budgetUsd,
-    softWarnPct: pricing.softWarnPct,
-    hardStopPct: pricing.hardStopPct,
-    budgetHardCapBypass: false,
+    softWarnPct: budgetConfig.defaults.softWarnPct,
+    hardStopPct: budgetConfig.defaults.hardStopPct,
+    budgetHardCapBypass: budgetConfig.defaults.hardCapBypass,
   };
   writeJsonSafe(join(specDir, "state.json"), state);
+  upsertStoryBudget(workspaceDir, config, specId, budgetUsd);
 
   const title = typeof flags.title === "string" ? flags.title : featureSlug.replaceAll("-", " ");
   const specTemplate = readFileSync(join(PLUGIN_ROOT, "templates", "spec.md"), "utf8");
@@ -355,7 +358,7 @@ function cmdStatus(workspaceDir, config, flags) {
   const report = readJsonSafe(join(specDir, "expense-report.json"), null);
 
   const spent = Number(report?.totals?.costUsd ?? 0);
-  const limit = Number(state.budgetUsd ?? config.budget?.defaultUsd ?? 5.0);
+  const limit = resolveSpecBudget(workspaceDir, config, state.specId, state).budgetUsd;
   const rework = Number(report?.totals?.reworkCostUsd ?? 0);
   const subagent = Number(report?.totals?.subagentCostUsd ?? 0);
   const verification = readJsonSafe(join(specDir, "verification.json"), null);
@@ -451,7 +454,7 @@ function cmdPrSummary(workspaceDir, config, flags) {
   const verification = readJsonSafe(join(specDir, "verification.json"), null);
 
   const spent = Number(report?.totals?.costUsd ?? 0);
-  const limit = Number(state.budgetUsd ?? config.budget?.defaultUsd ?? 5.0);
+  const limit = resolveSpecBudget(workspaceDir, config, state.specId, state).budgetUsd;
   const util = limit > 0 ? (spent / limit) * 100 : 0;
   const rework = Number(report?.totals?.reworkCostUsd ?? 0);
   const subagent = Number(report?.totals?.subagentCostUsd ?? 0);

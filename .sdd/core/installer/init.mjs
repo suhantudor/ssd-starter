@@ -348,6 +348,7 @@ async function main() {
       enabled: true,
       projectName,
       languages,
+      budgetFile: ".sdd/project/budget.json",
       guard: {
         mode,
         protectedPaths,
@@ -365,6 +366,27 @@ async function main() {
       conventions,
     };
     writeJsonSafe(configPath, config);
+  }
+
+  const budgetPath = join(projectDir, "budget.json");
+  if (!existsSync(budgetPath) || opts.force) {
+    writeJsonSafe(budgetPath, {
+      currency: "USD",
+      note: "Single source of truth for SDD budgets. Edit defaults, global cap, or per-story overrides here — all SDD scripts (budget-gate.mjs, expense-tracker.mjs, sdd.mjs) read this file.",
+      defaults: {
+        budgetUsd: 20.0,
+        softWarnPct: 75,
+        hardStopPct: 100,
+        hardCapBypass: false,
+      },
+      global: {
+        maxTotalUsd: 200.0,
+        softWarnPct: 75,
+        hardStopPct: 100,
+        enforce: false,
+      },
+      stories: {},
+    });
   }
 
   if (adapter !== "none") {

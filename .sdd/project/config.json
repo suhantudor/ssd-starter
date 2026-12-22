@@ -3,26 +3,34 @@
   "version": 1,
   "enabled": true,
   "projectName": "sdd-starter",
-  "languages": ["js"],
+  "languages": [
+    "js"
+  ],
   "specsDir": ".sdd/project/specs",
+  "budgetFile": ".sdd/project/budget.json",
   "ledgerFile": ".sdd/project/ledger.csv",
   "guard": {
     "mode": "advisory",
-    "protectedPaths": [".sdd/core/"]
-  },
-  "budget": {
-    "defaultUsd": 5.0,
-    "softWarnPct": 75,
-    "hardStopPct": 100
+    "protectedPaths": [
+      ".sdd/core/"
+    ]
   },
   "bdd": {
     "adapter": "none",
-    "scopes": ["@cli", "@hooks", "@adapter"]
+    "scopes": [
+      "@cli",
+      "@hooks",
+      "@adapter"
+    ]
   },
   "conventions": {
-    "architectureDocs": ["README.md"],
+    "architectureDocs": [
+      "README.md"
+    ],
     "implementationSkills": [],
     "errorCodePattern": "",
-    "verifyCommands": ["node .sdd/core/installer/verify-hooks.mjs"]
+    "verifyCommands": [
+      "node .sdd/core/installer/verify-hooks.mjs"
+    ]
   }
 }

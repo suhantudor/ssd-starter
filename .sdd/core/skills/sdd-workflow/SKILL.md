@@ -27,7 +27,7 @@ node <path-to-sdd-starter>/.sdd/core/installer/init.mjs --upgrade-core
 ## Lifecycle CLI (`.sdd/core/scripts/sdd.mjs`)
 
 - `node .sdd/core/scripts/sdd.mjs context [--out <path> | --stdout]` — generates `.sdd/project/context-map.md` mapping routes to owning specs plus schemas, services, repositories, integrations, and unit tests
-- `node .sdd/core/scripts/sdd.mjs new <ID> <slug> [--title "..."] [--budget 5] [--surfaces api,ui,flows,webhooks,security,integrations,cli,a11y,seo]` — deactivates any prior active spec and creates `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, and requested scenarios; add optional surfaces only where needed)
+- `node .sdd/core/scripts/sdd.mjs new <ID> <slug> [--title "..."] [--budget 20] [--surfaces api,ui,flows,webhooks,security,integrations,cli,a11y,seo]` — deactivates any prior active spec, registers the story in `.sdd/project/budget.json`, and creates `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, and requested scenarios; add optional surfaces only where needed)
 - `node .sdd/core/scripts/sdd.mjs change <ID-or-dir> --title "..." [--reason "..."]` — reopens a `DONE` spec into `SPEC`, logs a numbered entry in `changes.md`, and preserves `previousApprovedHash`
 - `node .sdd/core/scripts/sdd.mjs phase <SPEC|SCENARIOS|TESTS|BUILD|VERIFY|DONE> [--run-checks]` — transitions phase, auto-deactivates on `DONE` and writes `verification.json` (running `conventions.verifyCommands`, including unit tests, when `--run-checks` is passed)
 - `node .sdd/core/scripts/sdd.mjs approve [--spec <ID-or-dir>]` — enforces the Clarify Gate (fails if `[NEEDS CLARIFICATION` markers remain), sets `approved: true`, and stores SHA-256 `approvedHash` over `spec.md` + `scenarios/*.feature`

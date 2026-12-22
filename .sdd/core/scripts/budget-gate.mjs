@@ -3,10 +3,13 @@ import { basename, join } from "node:path";
 
 import {
   findActiveSpec,
-  loadPricing,
+  listAllSpecs,
   loadProjectConfig,
   readJsonSafe,
   readStdinJson,
+  resolveBudgetFilePath,
+  resolveGlobalBudget,
+  resolveSpecBudget,
   resolveWorkspaceDir,
   writeJsonSafe,
 } from "./lib/sdd-utils.mjs";
@@ -63,24 +66,27 @@ function main() {
   }
 
   const activeSpec = findActiveSpec(workspaceDir, projectConfig);
+  const budgetFileRel = projectConfig.budgetFile || ".sdd/project/budget.json";
   if (activeSpec) {
-    const pricing = loadPricing(import.meta.dirname, projectConfig);
     const { specDir, state } = activeSpec;
     const reportPath = join(specDir, "expense-report.json");
     const report = readJsonSafe(reportPath, null);
 
-    const budgetUsd = Number(state.budgetUsd ?? pricing.defaultBudgetUsd ?? 5.0);
-    const softWarnPct = Number(state.softWarnPct ?? pricing.softWarnPct ?? 75);
-    const hardStopPct = Number(state.hardStopPct ?? pricing.hardStopPct ?? 100);
+    const { budgetUsd, softWarnPct, hardStopPct, hardCapBypass } = resolveSpecBudget(
+      workspaceDir,
+      projectConfig,
+      state.specId,
+      state,
+    );
     const spentUsd = Number(report?.totals?.costUsd ?? 0);
     const utilizationPct = budgetUsd > 0 ? (spentUsd / budgetUsd) * 100 : 0;
     const specsRelDir = projectConfig.specsDir || ".sdd/project/specs";
 
-    if (utilizationPct >= hardStopPct && state.budgetHardCapBypass !== true) {
+    if (utilizationPct >= hardStopPct && !hardCapBypass) {
       terminationBehavior = "terminate";
       injectSteps.push({
         errorMessage: {
-          userMessage: `SDD Kit budget cap reached for ${state.specId} ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Increase budgetUsd or set budgetHardCapBypass: true in ${specsRelDir}/${basename(specDir)}/state.json to continue.`,
+          userMessage: `SDD Kit budget cap reached for ${state.specId} ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Increase stories.${state.specId}.budgetUsd (or defaults.budgetUsd / hardCapBypass: true) in ${budgetFileRel} or update ${specsRelDir}/${basename(specDir)}/state.json to continue.`,
         },
       });
     } else if (utilizationPct >= softWarnPct) {
@@ -90,6 +96,34 @@ function main() {
         injectSteps.push({
           systemMessage: {
             systemMessage: `SDD Kit Budget Warning (${state.specId}): ${utilizationPct.toFixed(1)}% of budget used ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Consider tightening scope or switching to a lighter model before the ${hardStopPct}% hard cap.`,
+          },
+        });
+      }
+    }
+  }
+
+  const globalBudget = resolveGlobalBudget(workspaceDir, projectConfig);
+  if (globalBudget.enforce && globalBudget.maxTotalUsd > 0 && terminationBehavior !== "terminate") {
+    let totalSpentUsd = 0;
+    for (const spec of listAllSpecs(workspaceDir, projectConfig)) {
+      const specReport = readJsonSafe(join(spec.specDir, "expense-report.json"), null);
+      totalSpentUsd += Number(specReport?.totals?.costUsd ?? 0);
+    }
+    const globalUtilPct = (totalSpentUsd / globalBudget.maxTotalUsd) * 100;
+    if (globalUtilPct >= globalBudget.hardStopPct) {
+      terminationBehavior = "terminate";
+      injectSteps.push({
+        errorMessage: {
+          userMessage: `SDD Kit global budget cap reached ($${totalSpentUsd.toFixed(4)} / $${globalBudget.maxTotalUsd.toFixed(2)}). Increase global.maxTotalUsd or set global.enforce: false in ${budgetFileRel} (resolved: ${resolveBudgetFilePath(workspaceDir, projectConfig)}).`,
+        },
+      });
+    } else if (globalUtilPct >= globalBudget.softWarnPct) {
+      const globalWarnKey = `global_budget_warn:${globalBudget.softWarnPct}`;
+      if (!convState[globalWarnKey]) {
+        convState[globalWarnKey] = new Date().toISOString();
+        injectSteps.push({
+          systemMessage: {
+            systemMessage: `SDD Kit Global Budget Warning: ${globalUtilPct.toFixed(1)}% of total budget used ($${totalSpentUsd.toFixed(4)} / $${globalBudget.maxTotalUsd.toFixed(2)}).`,
           },
         });
       }

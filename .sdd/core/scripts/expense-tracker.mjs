@@ -13,6 +13,7 @@ import {
   readStdinJson,
   renderExpenseMarkdown,
   resolveModelRate,
+  resolveSpecBudget,
   resolveWorkspaceDir,
   roundUsd,
   upsertExpenseLedgerCsv,
@@ -399,7 +400,7 @@ function resolveBrainRootFromTranscript(transcriptPath) {
 function runCli(cliArgs) {
   const workspaceDir = cliArgs.workspace ? resolve(cliArgs.workspace) : process.cwd();
   const projectConfig = loadProjectConfig(workspaceDir);
-  const pricing = loadPricing(import.meta.dirname, projectConfig);
+  const pricing = loadPricing(import.meta.dirname, projectConfig, workspaceDir);
   const specDir = cliArgs.spec
     ? resolve(workspaceDir, cliArgs.spec)
     : findActiveSpec(workspaceDir, projectConfig)?.specDir;
@@ -412,13 +413,14 @@ function runCli(cliArgs) {
   const transcriptPath = resolve(workspaceDir, cliArgs.transcript);
   const brainRoot = resolveBrainRootFromTranscript(transcriptPath);
 
+  const resolvedBudget = resolveSpecBudget(workspaceDir, projectConfig, state.specId, state);
   const report = createEmptyReport({
     specId: state.specId || basename(specDir),
     featureSlug: state.featureSlug || basename(specDir),
     status: state.phase || "SPEC",
-    budgetUsd: Number(state.budgetUsd ?? pricing.defaultBudgetUsd ?? 5.0),
-    softWarnPct: Number(state.softWarnPct ?? pricing.softWarnPct ?? 75),
-    hardStopPct: Number(state.hardStopPct ?? pricing.hardStopPct ?? 100),
+    budgetUsd: resolvedBudget.budgetUsd,
+    softWarnPct: resolvedBudget.softWarnPct,
+    hardStopPct: resolvedBudget.hardStopPct,
   });
 
   const cursors = {};
@@ -465,7 +467,7 @@ function runHook() {
 
   const artifactDir = typeof input.artifactDirectoryPath === "string" ? input.artifactDirectoryPath : "";
   const conversationId = String(input.conversationId || "default");
-  const pricing = loadPricing(import.meta.dirname, projectConfig);
+  const pricing = loadPricing(import.meta.dirname, projectConfig, workspaceDir);
   const brainRoot = resolveBrainRootFromTranscript(transcriptPath);
 
   const cursorPath = artifactDir ? join(artifactDir, "scratch", ".expense_cursor.json") : "";
@@ -485,6 +487,7 @@ function runHook() {
   }
 
   const state = activeSpec?.state || {};
+  const resolvedBudget = resolveSpecBudget(workspaceDir, projectConfig, state.specId, state);
   const existingReport = readJsonSafe(targetReportPath, null);
   const report =
     existingReport ||
@@ -492,15 +495,15 @@ function runHook() {
       specId: state.specId || "UNASSIGNED",
       featureSlug: state.featureSlug || "session",
       status: state.phase || "UNASSIGNED",
-      budgetUsd: Number(state.budgetUsd ?? pricing.defaultBudgetUsd ?? 5.0),
-      softWarnPct: Number(state.softWarnPct ?? pricing.softWarnPct ?? 75),
-      hardStopPct: Number(state.hardStopPct ?? pricing.hardStopPct ?? 100),
+      budgetUsd: resolvedBudget.budgetUsd,
+      softWarnPct: resolvedBudget.softWarnPct,
+      hardStopPct: resolvedBudget.hardStopPct,
     });
 
   report.status = state.phase || report.status;
-  report.budget.limitUsd = Number(state.budgetUsd ?? report.budget.limitUsd ?? 5.0);
-  report.budget.softWarnPct = Number(state.softWarnPct ?? report.budget.softWarnPct ?? 75);
-  report.budget.hardStopPct = Number(state.hardStopPct ?? report.budget.hardStopPct ?? 100);
+  report.budget.limitUsd = resolvedBudget.budgetUsd;
+  report.budget.softWarnPct = resolvedBudget.softWarnPct;
+  report.budget.hardStopPct = resolvedBudget.hardStopPct;
 
   const changed = processTranscriptRecursive({
     transcriptPath,

@@ -1,0 +1,27 @@
+{
+  "currency": "USD",
+  "note": "Single source of truth for SDD budgets. Edit defaults, global cap, or per-story overrides here — all SDD scripts (budget-gate.mjs, expense-tracker.mjs, sdd.mjs) read this file.",
+  "defaults": {
+    "budgetUsd": 20,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "hardCapBypass": false
+  },
+  "global": {
+    "maxTotalUsd": 100,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "enforce": false
+  },
+  "stories": {
+    "SDD-001": {
+      "budgetUsd": 20
+    },
+    "SDD-002": {
+      "budgetUsd": 20
+    },
+    "SDD-003": {
+      "budgetUsd": 20
+    }
+  }
+}
