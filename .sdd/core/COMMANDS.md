@@ -18,10 +18,10 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--profile lite\|standard\|strict] [--plugins <list>] [--ide <list>] [--ci <provider>] [--mode advisory\|strict] [--allow-custom-lang] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, optionally generate IDE/CI configs, and add `"sdd"` script to `package.json`. |
 | `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
 | `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print core upgrade command. |
-| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, workflows, plugins, and spec drift. |
+| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, `schemas/`, workflows, plugins, and spec drift. |
 
 ## 2. Brownfield Discovery
 
@@ -36,7 +36,8 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces api,ui,...]` | Create a spec (auto-assigns `<PREFIX>-001` when ID is omitted) with `tasks.md` and requested scenarios. |
+| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenarios (supports project template overrides under `.sdd/project/templates/`). |
+| `archive` | `sdd archive <ID-or-dir> [--unarchive]` | Move a completed spec between `.sdd/project/specs/` and `.sdd/project/archive/`. |
 | `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
 | `task add` | `sdd task add [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task to `tasks.md`. |
 | `task start` | `sdd task start <T#> [--spec <ID>] [--conversation <id>]` | Mark `T#` active so token spend is attributed to `byTask[]`. |
@@ -59,7 +60,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
 | `explain` | `sdd explain [ID \| /route \| file] [--json]` | Explain project overview, a spec, or reverse-lookup route/file ownership and guard status. |
-| `tree` | `sdd tree [--budget] [--tasks] [--json]` | Print ASCII tree of Project → Specs → Tasks. |
+| `tree` | `sdd tree [--budget] [--tasks] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]` | Print ASCII tree of Project → Specs → Tasks with optional filtering. |
 | `search` | `sdd search <query> [--json]` | Search specs, `spec.md`, and `tasks.md`. |
 | `coverage` | `sdd coverage [--fail-under <pct>] [--include-spec-md] [--include-dev] [--json]` | Check API/UI route coverage across `scenarios/*.feature`. |
 | `dashboard` | `sdd dashboard [--out <path> \| --stdout]` | Generate `.sdd/project/dashboard.md`. |
@@ -72,6 +73,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | `budget` | `sdd budget [show] [--json]` | Display Global, Ad-hoc, Default, and Spec budgets with progress bars. |
 | `budget set` | `sdd budget set <global\|default\|adhoc\|SPEC-ID> <usd>` | Update `.sdd/project/budget.json` safely. |
 | `budget report` | `sdd budget report [SPEC-ID\|adhoc] [--json]` | Show spend by phase, task, model, subagents, rework, cache hit %, and efficiency hints. |
+| `budget record` | `sdd budget record --spec <ID\|adhoc> --model <name> --input <n> --output <n> [--cache-read <n>] [--cache-write <n>] [--reasoning <n>] [--cost <usd>] [--task <T#>] [--phase <PHASE>]` | Manually record external/CI agent spend into `expense-report.*`, `ledger.csv`, and rolling period spend. |
 | `budget bypass` | `sdd budget bypass <SPEC-ID> <on\|off>` | Toggle `hardCapBypass` for a spec. |
 | `budget reset-adhoc` | `sdd budget reset-adhoc` | Reset `.sdd/.cache/adhoc-expense.json`. |
 
@@ -84,9 +86,14 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | `plugin enable` | `sdd plugin enable <name>` | Enable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
 | `plugin disable` | `sdd plugin disable <name>` | Disable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
 | `plugin sync` | `sdd plugin sync [--json]` | Rebuild managed entries in `.agent/plugins.json` while preserving unrelated user entries. |
-| `workflow list` | `sdd workflow list [--json]` | List portable declarative workflows in `.sdd/core/workflows/` and `.sdd/project/workflows/`. |
+| `workflow list` | `sdd workflow list [--json]` | List portable declarative workflows in `.sdd/core/workflows/` and `.sdd/project/workflows/` (project overrides core). |
 | `workflow show` | `sdd workflow show <name> [--json]` | Show workflow runbook path, description, mode, and declarative steps. |
-| `workflow run` | `sdd workflow run <name> [--spec <ID>] [--run-checks] [--dry-run] [--json]` | Execute deterministic `command` steps via Node.js and emit structured `agent`/`gate` steps for any agent or CI runner. |
+| `workflow create` | `sdd workflow create <name> [--mode sequential\|parallel] [--description "..."] [--force]` | Scaffold a project-owned workflow under `.sdd/project/workflows/<name>/`. |
+| `workflow run` | `sdd workflow run <name> [--spec <ID>] [--input k=v] [--run-checks] [--dry-run] [--continue-on-error] [--json]` | Execute `command` steps (parallel groups, `when`, retries, timeouts), persist run state, and emit structured `agent`/`gate` steps. |
+| `workflow status` | `sdd workflow status [<runId>] [--json]` | List recent workflow runs or inspect a persisted run state. |
+| `workflow resume` | `sdd workflow resume <runId> [--step <id>] [--verdict PASS\|CHANGES_REQUESTED\|BLOCKED] [--output <text\|json>] [--json]` | Complete a paused step and continue executing remaining workflow steps. |
+| `sync` | `sdd sync [--ide antigravity,claude-code,cursor,codex,copilot,windsurf] [--json]` | Generate IDE instruction blocks and MCP configs non-destructively. |
+| `ci-init` | `sdd ci-init [--provider github\|gitlab\|circleci\|bitbucket\|azure] [--out <path>] [--git-hooks] [--force] [--json]` | Generate a stack-aware CI verification pipeline and optional git pre-push hook. |
 
 ## 8. Help & Introspection
 

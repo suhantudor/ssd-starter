@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdd-kit.local/schemas/budget.schema.json",
+  "title": "sdd-kit Budget Configuration",
+  "type": "object",
+  "required": ["schemaVersion", "defaults", "global", "adhoc", "specs"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "currency": { "type": "string" },
+    "note": { "type": "string" },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "budgetUsd": { "type": "number", "minimum": 0 },
+        "taskSoftWarnUsd": { "type": "number", "minimum": 0 },
+        "taskHardCapUsd": { "type": ["number", "null"], "minimum": 0 },
+        "phaseCaps": { "type": "object" },
+        "enforcePhaseCaps": { "type": "boolean" },
+        "softWarnPct": { "type": "number", "minimum": 0 },
+        "hardStopPct": { "type": "number", "minimum": 0 },
+        "hardCapBypass": { "type": "boolean" }
+      }
+    },
+    "global": {
+      "type": "object",
+      "properties": {
+        "maxTotalUsd": { "type": "number", "minimum": 0 },
+        "softWarnPct": { "type": "number", "minimum": 0 },
+        "hardStopPct": { "type": "number", "minimum": 0 },
+        "enforce": { "type": "boolean" }
+      }
+    },
+    "periods": {
+      "type": "object",
+      "properties": {
+        "dailyUsd": { "type": ["number", "null"], "minimum": 0 },
+        "weeklyUsd": { "type": ["number", "null"], "minimum": 0 },
+        "monthlyUsd": { "type": ["number", "null"], "minimum": 0 },
+        "enforce": { "type": "boolean" }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "maxTokensPerSpec": { "type": ["integer", "null"], "minimum": 1 },
+        "maxInvocationsPerSpec": { "type": ["integer", "null"], "minimum": 1 },
+        "maxFailedToolCalls": { "type": ["integer", "null"], "minimum": 1 },
+        "maxWallClockMinutes": { "type": ["number", "null"], "minimum": 0.1 },
+        "enforce": { "type": "boolean" }
+      }
+    },
+    "adhoc": {
+      "type": "object",
+      "properties": {
+        "trackSpend": { "type": "boolean" },
+        "warnAtUsd": { "type": "number", "minimum": 0 },
+        "enforce": { "type": "boolean" }
+      }
+    },
+    "specs": { "type": "object" }
+  }
+}

@@ -7,68 +7,115 @@
   "defaultRate": {
     "inputPer1M": 2.0,
     "cacheReadPer1M": 0.25,
-    "outputPer1M": 10.0
+    "cacheWritePer1M": 2.5,
+    "outputPer1M": 10.0,
+    "reasoningPer1M": 10.0
   },
   "models": {
     "gemini-4-neon": {
       "inputPer1M": 2.5,
       "cacheReadPer1M": 0.25,
-      "outputPer1M": 15.0
+      "cacheWritePer1M": 2.5,
+      "outputPer1M": 15.0,
+      "reasoningPer1M": 15.0
     },
     "gemini-helium": {
       "inputPer1M": 2.0,
       "cacheReadPer1M": 0.2,
-      "outputPer1M": 12.0
+      "cacheWritePer1M": 2.0,
+      "outputPer1M": 12.0,
+      "reasoningPer1M": 12.0
     },
     "gemini-carbon": {
       "inputPer1M": 1.25,
       "cacheReadPer1M": 0.125,
-      "outputPer1M": 10.0
+      "cacheWritePer1M": 1.25,
+      "outputPer1M": 10.0,
+      "reasoningPer1M": 10.0
     },
     "gemini-hydrogen": {
       "inputPer1M": 0.3,
       "cacheReadPer1M": 0.03,
-      "outputPer1M": 2.5
+      "cacheWritePer1M": 0.3,
+      "outputPer1M": 2.5,
+      "reasoningPer1M": 2.5
     },
     "gemini-3": {
       "inputPer1M": 2.0,
       "cacheReadPer1M": 0.2,
-      "outputPer1M": 12.0
+      "cacheWritePer1M": 2.0,
+      "outputPer1M": 12.0,
+      "reasoningPer1M": 12.0
     },
     "gemini-2.5-pro": {
       "inputPer1M": 1.25,
       "cacheReadPer1M": 0.125,
-      "outputPer1M": 10.0
+      "cacheWritePer1M": 1.25,
+      "outputPer1M": 10.0,
+      "reasoningPer1M": 10.0
     },
     "gemini-2.5-flash": {
       "inputPer1M": 0.3,
       "cacheReadPer1M": 0.03,
-      "outputPer1M": 2.5
+      "cacheWritePer1M": 0.3,
+      "outputPer1M": 2.5,
+      "reasoningPer1M": 2.5
     },
     "claude-opus": {
       "inputPer1M": 15.0,
       "cacheReadPer1M": 1.5,
-      "outputPer1M": 75.0
+      "cacheWritePer1M": 18.75,
+      "outputPer1M": 75.0,
+      "reasoningPer1M": 75.0
     },
     "claude-sonnet": {
       "inputPer1M": 3.0,
       "cacheReadPer1M": 0.3,
-      "outputPer1M": 15.0
+      "cacheWritePer1M": 3.75,
+      "outputPer1M": 15.0,
+      "reasoningPer1M": 15.0
     },
     "claude-haiku": {
       "inputPer1M": 0.8,
       "cacheReadPer1M": 0.08,
-      "outputPer1M": 4.0
+      "cacheWritePer1M": 1.0,
+      "outputPer1M": 4.0,
+      "reasoningPer1M": 4.0
     },
     "gpt-5": {
       "inputPer1M": 2.5,
       "cacheReadPer1M": 0.25,
-      "outputPer1M": 15.0
+      "cacheWritePer1M": 2.5,
+      "outputPer1M": 15.0,
+      "reasoningPer1M": 15.0
     },
     "gpt-4o": {
       "inputPer1M": 2.5,
       "cacheReadPer1M": 1.25,
-      "outputPer1M": 10.0
+      "cacheWritePer1M": 2.5,
+      "outputPer1M": 10.0,
+      "reasoningPer1M": 10.0
+    },
+    "ollama": {
+      "inputPer1M": 0.0,
+      "cacheReadPer1M": 0.0,
+      "cacheWritePer1M": 0.0,
+      "outputPer1M": 0.0,
+      "reasoningPer1M": 0.0
+    },
+    "vllm": {
+      "inputPer1M": 0.0,
+      "cacheReadPer1M": 0.0,
+      "cacheWritePer1M": 0.0,
+      "outputPer1M": 0.0,
+      "reasoningPer1M": 0.0
+    },
+    "local": {
+      "inputPer1M": 0.0,
+      "cacheReadPer1M": 0.0,
+      "cacheWritePer1M": 0.0,
+      "outputPer1M": 0.0,
+      "reasoningPer1M": 0.0
     }
   }
 }

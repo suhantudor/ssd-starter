@@ -44,21 +44,40 @@ function listFilesShallow(dirPath) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function scanPrismaModels(workspaceDir) {
-  const candidates = [join(workspaceDir, "prisma", "schema.prisma"), join(workspaceDir, "schema.prisma")];
+function scanModelFiles(workspaceDir) {
   const models = [];
-  for (const file of candidates) {
-    if (!existsSync(file)) {
-      continue;
+  const seen = new Set();
+  const add = (name, file) => {
+    const key = `${name}:${file}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      models.push({ name, file });
     }
+  };
+
+  for (const file of [join(workspaceDir, "prisma", "schema.prisma"), join(workspaceDir, "schema.prisma")]) {
+    if (!existsSync(file)) continue;
     const content = readFileSync(file, "utf8");
     const re = /^\s*model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/gm;
     let match = re.exec(content);
     while (match !== null) {
-      models.push({ name: match[1], file: relative(workspaceDir, file).replaceAll("\\", "/") });
+      add(match[1], relative(workspaceDir, file).replaceAll("\\", "/"));
       match = re.exec(content);
     }
   }
+
+  for (const rel of ["app/models.py", "src/models.py", "models.py"]) {
+    const file = join(workspaceDir, rel);
+    if (!existsSync(file)) continue;
+    const content = readFileSync(file, "utf8");
+    const re = /^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*(?:Base|Model|SQLModel|Document)[^)]*\)/gm;
+    let match = re.exec(content);
+    while (match !== null) {
+      add(match[1], rel);
+      match = re.exec(content);
+    }
+  }
+
   return models;
 }
 
@@ -84,16 +103,38 @@ function scanDirectoryModules(workspaceDir, relCandidates) {
   return found;
 }
 
-function scanErrorCodes(workspaceDir) {
+function scanErrorCodes(workspaceDir, projectConfig) {
   const hits = new Set();
-  const candidates = [join(workspaceDir, "src", "models"), join(workspaceDir, "src", "errors")];
+  const candidates = [
+    join(workspaceDir, "src", "models"),
+    join(workspaceDir, "src", "errors"),
+    join(workspaceDir, "app", "errors"),
+    join(workspaceDir, "internal", "errors"),
+    join(workspaceDir, "pkg", "errors"),
+  ];
+  let customRe = null;
+  if (typeof projectConfig?.conventions?.errorCodePattern === "string" && projectConfig.conventions.errorCodePattern.trim()) {
+    try {
+      customRe = new RegExp(`\\b(?:${projectConfig.conventions.errorCodePattern.trim()})\\b`, "g");
+    } catch {
+      customRe = null;
+    }
+  }
+  const re = customRe || /\bERR_[A-Z0-9_]+\b/g;
   for (const dir of candidates) {
     if (!existsSync(dir)) {
       continue;
     }
     for (const entry of listFilesShallow(dir)) {
-      const content = readFileSync(join(dir, entry), "utf8");
-      const matches = content.match(/\bERR_[A-Z0-9_]+\b/g);
+      const full = join(dir, entry);
+      let content;
+      try {
+        content = readFileSync(full, "utf8");
+      } catch {
+        continue;
+      }
+      re.lastIndex = 0;
+      const matches = content.match(re);
       if (matches) {
         for (const m of matches.slice(0, 12)) {
           hits.add(m);
@@ -106,6 +147,9 @@ function scanErrorCodes(workspaceDir) {
 
 function detectAuthHints(workspaceDir) {
   const hints = [];
+  const add = (label) => {
+    if (!hints.includes(label)) hints.push(label);
+  };
   const pkgPath = join(workspaceDir, "package.json");
   const pkg = readJsonSafe(pkgPath, null);
   const deps = { ...(pkg?.dependencies || {}), ...(pkg?.devDependencies || {}) };
@@ -117,10 +161,25 @@ function detectAuthHints(workspaceDir) {
     ["passport", "Passport"],
     ["firebase-admin", "Firebase Admin Auth"],
   ]) {
-    if (deps[lib]) {
-      hints.push(label);
+    if (deps[lib]) add(label);
+  }
+
+  for (const [file, checks] of [
+    ["pyproject.toml", [["authlib", "Authlib"], ["python-jose", "JWT"], ["django", "Django Auth"], ["fastapi", "FastAPI OAuth2"]]],
+    ["requirements.txt", [["authlib", "Authlib"], ["python-jose", "JWT"], ["pyjwt", "JWT"], ["django", "Django Auth"]]],
+    ["go.mod", [["golang-jwt", "JWT"], ["goth", "Goth OAuth"], ["firebase.google.com/go", "Firebase Auth"]]],
+    ["Gemfile", [["devise", "Devise"], ["omniauth", "OmniAuth"]]],
+    ["composer.json", [["laravel/sanctum", "Laravel Sanctum"], ["laravel/passport", "Laravel Passport"]]],
+    ["Cargo.toml", [["jsonwebtoken", "JWT"], ["axum-login", "Axum Login"]]],
+  ]) {
+    const abs = join(workspaceDir, file);
+    if (!existsSync(abs)) continue;
+    const text = readFileSync(abs, "utf8").toLowerCase();
+    for (const [needle, label] of checks) {
+      if (text.includes(needle)) add(label);
     }
   }
+
   return hints;
 }
 
@@ -180,13 +239,21 @@ function findClosestClusterKey(clusters, candidate) {
 
 export function scanCodebase(workspaceDir, projectConfig) {
   const routes = discoverProjectRoutes(workspaceDir, projectConfig);
-  const drizzleSchemas = scanDirectoryModules(workspaceDir, ["src/db/schemas", "src/db/schema", "db/schema"]);
-  const prismaModels = scanPrismaModels(workspaceDir);
-  const schemas = [...drizzleSchemas, ...prismaModels.map((m) => ({ name: m.name, file: m.file }))];
-  const services = scanDirectoryModules(workspaceDir, ["src/services", "services", "app/services", "internal/services"]);
-  const repositories = scanDirectoryModules(workspaceDir, ["src/repositories", "repositories", "internal/repositories"]);
-  const integrations = scanDirectoryModules(workspaceDir, ["src/integrations", "integrations"]);
-  const errorCodes = scanErrorCodes(workspaceDir);
+  const drizzleSchemas = scanDirectoryModules(workspaceDir, [
+    "src/db/schemas",
+    "src/db/schema",
+    "db/schema",
+    "drizzle",
+    "migrations",
+    "app/models",
+    "internal/models",
+  ]);
+  const extraModels = scanModelFiles(workspaceDir);
+  const schemas = [...drizzleSchemas, ...extraModels.map((m) => ({ name: m.name, file: m.file }))];
+  const services = scanDirectoryModules(workspaceDir, ["src/services", "services", "app/services", "internal/services", "pkg/services"]);
+  const repositories = scanDirectoryModules(workspaceDir, ["src/repositories", "repositories", "internal/repositories", "app/repositories"]);
+  const integrations = scanDirectoryModules(workspaceDir, ["src/integrations", "integrations", "internal/integrations"]);
+  const errorCodes = scanErrorCodes(workspaceDir, projectConfig);
   const authHints = detectAuthHints(workspaceDir);
   const docs = scanExistingDocs(workspaceDir);
 

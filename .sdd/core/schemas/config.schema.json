@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdd-kit.local/schemas/config.schema.json",
+  "title": "sdd-kit Project Configuration",
+  "type": "object",
+  "required": ["enabled"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "enabled": { "type": "boolean" },
+    "projectName": { "type": "string" },
+    "idPrefix": { "type": "string" },
+    "profile": { "type": "string", "enum": ["lite", "standard", "strict"] },
+    "languages": { "type": "array", "items": { "type": "string" } },
+    "customLanguages": { "type": "object" },
+    "specsDir": { "type": "string" },
+    "archiveDir": { "type": "string" },
+    "budgetFile": { "type": "string" },
+    "ledgerFile": { "type": "string" },
+    "workspaces": { "type": "object" },
+    "surfaces": { "type": "object" },
+    "discovery": {
+      "type": "object",
+      "properties": {
+        "scanners": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
+        "customScanners": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "properties": {
+        "allowConcurrentSpecs": { "type": "boolean" },
+        "enforceTransitions": { "type": ["boolean", "null"] },
+        "phases": { "type": ["array", "null"], "items": { "type": "string" } },
+        "transitions": { "type": ["object", "null"] }
+      }
+    },
+    "focus": {
+      "type": "object",
+      "properties": {
+        "requireConfirmation": { "type": "boolean" }
+      }
+    },
+    "plugins": {
+      "type": "object",
+      "properties": {
+        "coreEnabled": { "type": "array", "items": { "type": "string" } },
+        "projectDisabled": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "guard": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["advisory", "strict"] },
+        "protectedPaths": { "type": "array", "items": { "type": "string" } },
+        "strictPaths": { "type": "array", "items": { "type": "string" } },
+        "guardShellCommands": { "type": "boolean" }
+      }
+    },
+    "routing": { "type": "object" },
+    "bdd": {
+      "type": "object",
+      "properties": {
+        "adapter": { "type": "string" },
+        "resultsFile": { "type": "string" },
+        "resultsFiles": { "type": "array", "items": { "type": "string" } },
+        "adapters": { "type": "array", "items": { "type": "object" } },
+        "scopes": { "type": "array", "items": { "type": "string" } },
+        "runCommand": { "type": "string" }
+      }
+    },
+    "conventions": {
+      "type": "object",
+      "properties": {
+        "architectureDocs": { "type": "array", "items": { "type": "string" } },
+        "implementationSkills": { "type": "array", "items": { "type": "string" } },
+        "errorCodePattern": { "type": "string" },
+        "verifyCommands": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "pricing": { "type": "object" }
+  }
+}

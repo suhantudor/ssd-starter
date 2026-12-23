@@ -2,6 +2,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
+import { generateCiConfig, VALID_CI_PROVIDERS } from "../scripts/lib/ci-gen.mjs";
+import { syncIdeTargets, VALID_IDE_TARGETS } from "../scripts/lib/ide-sync.mjs";
 import { syncPluginsJson } from "../scripts/lib/plugins-cli.mjs";
 import {
   detectLanguages,
@@ -10,6 +12,7 @@ import {
   parseLanguages,
   VALID_LANGUAGES,
 } from "../scripts/lib/presets.mjs";
+import { VALID_PROFILES } from "../scripts/lib/profiles.mjs";
 import {
   CURRENT_CONFIG_SCHEMA_VERSION,
   deriveIdPrefix,
@@ -19,7 +22,20 @@ import {
 } from "../scripts/lib/sdd-utils.mjs";
 
 const CORE_SOURCE_DIR = resolve(import.meta.dirname, "..");
-const VALID_ADAPTERS = ["playwright-bdd", "vitest-cucumber", "pytest-bdd", "godog", "none"];
+const VALID_ADAPTERS = [
+  "playwright-bdd",
+  "vitest-cucumber",
+  "pytest-bdd",
+  "godog",
+  "cucumber-jvm",
+  "cucumber-rs",
+  "reqnroll",
+  "behat",
+  "junit",
+  "ctrf",
+  "multi",
+  "none",
+];
 
 function listAvailableCorePlugins() {
   const pluginsDir = join(CORE_SOURCE_DIR, "plugins");
@@ -70,6 +86,10 @@ Options:
   --project-name <name>   Override projectName in .sdd/project/config.json
   --prefix <PREFIX>       Project ID prefix for Specs (e.g., GK, CC, APP)
   --plugins <list>        Comma-separated core plugins to enable (e.g., sdd-security,sdd-docs)
+  --profile <name>        Rigor profile (${VALID_PROFILES.join(" | ")}) (default: standard)
+  --ide <list>            Comma-separated IDE targets (${VALID_IDE_TARGETS.join(", ")})
+  --ci <provider>         Generate CI config (${VALID_CI_PROVIDERS.join(" | ")})
+  --allow-custom-lang     Allow custom language identifiers not in built-in presets
   --discover              Run \`sdd discover --scan\` immediately after setup
   --no-pkg-script         Do not add "sdd" script to target package.json
   -i, --interactive       3-question guided setup using detected defaults
@@ -93,6 +113,10 @@ function parseArgs(argv) {
     projectName: null,
     prefix: null,
     pluginsRaw: null,
+    profile: "standard",
+    ideRaw: null,
+    ciProvider: null,
+    allowCustomLang: false,
     discover: false,
     noPkgScript: false,
     mode: "advisory",
@@ -124,6 +148,17 @@ function parseArgs(argv) {
     } else if (token === "--plugins" && argv[i + 1]) {
       options.pluginsRaw = argv[i + 1];
       i += 1;
+    } else if (token === "--profile" && argv[i + 1]) {
+      options.profile = argv[i + 1].trim().toLowerCase();
+      i += 1;
+    } else if (token === "--ide" && argv[i + 1]) {
+      options.ideRaw = argv[i + 1];
+      i += 1;
+    } else if (token === "--ci" && argv[i + 1]) {
+      options.ciProvider = argv[i + 1].trim().toLowerCase();
+      i += 1;
+    } else if (token === "--allow-custom-lang") {
+      options.allowCustomLang = true;
     } else if (token === "--discover") {
       options.discover = true;
     } else if (token === "--no-pkg-script") {
@@ -291,8 +326,8 @@ function resolveDefaultProtectedPaths(adapter, languages, opts) {
   return opts.protectedPaths;
 }
 
-function buildConventions(adapter, languages) {
-  const merged = mergeLanguagePresets(languages);
+function buildConventions(adapter, languages, repoDir) {
+  const merged = mergeLanguagePresets(languages, {}, repoDir);
   const verifyCommands = [...merged.verifyCommands];
   if (adapter === "godog") {
     for (const cmd of ["go vet ./...", "go test ./..."]) {
@@ -316,14 +351,29 @@ async function main() {
   if (opts.upgradeCore) {
     installCoreEngine(repoDir, { refresh: true });
     registerPluginEntry(repoDir);
+
+  if (opts.ideRaw) {
+    syncIdeTargets(repoDir, activeConfig, opts.ideRaw);
+  }
+
+  if (opts.ciProvider) {
+    generateCiConfig(repoDir, activeConfig, { provider: opts.ciProvider, force: opts.force });
+  }
     process.stdout.write(`Upgraded sdd-kit core engine in ${join(repoDir, ".sdd", "core")}\n`);
     return;
   }
 
   const projectName = opts.projectName || basename(repoDir);
-  let languages = opts.langRaw !== null ? parseLanguages(opts.langRaw) : detectLanguages(repoDir);
+  let languages =
+    opts.langRaw !== null
+      ? parseLanguages(opts.langRaw, { allowCustom: opts.allowCustomLang })
+      : detectLanguages(repoDir);
   let adapter = opts.adapter || detectAdapter(repoDir, languages);
   let mode = opts.mode;
+
+  if (!VALID_PROFILES.includes(opts.profile)) {
+    throw new Error(`Unsupported profile "${opts.profile}". Valid values: ${VALID_PROFILES.join(", ")}`);
+  }
 
   if (opts.interactive) {
     const answered = await promptInteractive({
@@ -377,30 +427,37 @@ async function main() {
   }
 
   const protectedPaths = resolveDefaultProtectedPaths(adapter, languages, opts);
-  const conventions = buildConventions(adapter, languages);
+  const conventions = buildConventions(adapter, languages, repoDir);
 
   const configPath = join(projectDir, "config.json");
+  let activeConfig = readJsonSafe(configPath, null);
   if (!existsSync(configPath) || opts.force) {
     const config = {
       schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
       enabled: true,
       projectName,
       idPrefix,
+      profile: opts.profile,
       languages,
       specsDir: ".sdd/project/specs",
+      archiveDir: ".sdd/project/archive",
       budgetFile: ".sdd/project/budget.json",
       ledgerFile: ".sdd/project/ledger.csv",
       focus: {
         requireConfirmation: true,
+      },
+      lifecycle: {
+        allowConcurrentSpecs: false,
       },
       plugins: {
         coreEnabled,
         projectDisabled: [],
       },
       guard: {
-        mode,
+        mode: opts.profile === "strict" ? "strict" : mode,
         protectedPaths,
         strictPaths: [],
+        guardShellCommands: opts.profile === "strict",
       },
       routing: {
         SPEC: "pro",
@@ -414,6 +471,7 @@ async function main() {
       conventions,
     };
     writeJsonSafe(configPath, config);
+    activeConfig = config;
   }
 
   const budgetPath = join(projectDir, "budget.json");
@@ -461,6 +519,14 @@ async function main() {
   }
 
   registerPluginEntry(repoDir);
+
+  if (opts.ideRaw) {
+    syncIdeTargets(repoDir, activeConfig, opts.ideRaw);
+  }
+
+  if (opts.ciProvider) {
+    generateCiConfig(repoDir, activeConfig, { provider: opts.ciProvider, force: opts.force });
+  }
 
   if (adapter !== "none") {
     const templateAdapterDir = join(CORE_SOURCE_DIR, "installer", "adapters", adapter);

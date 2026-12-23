@@ -11,6 +11,7 @@ import {
   parsePlaywrightResults,
   readJsonSafe,
   readStdinJson,
+  recordPeriodSpend,
   renderExpenseMarkdown,
   resolveAdhocBudget,
   resolveAdhocExpensePath,
@@ -23,6 +24,7 @@ import {
   upsertExpenseLedgerCsv,
   writeJsonSafe,
 } from "../scripts/lib/sdd-utils.mjs";
+import { normalizeTranscriptEntry } from "../scripts/lib/telemetry-adapters.mjs";
 
 const SCRIPTS_DIR = resolve(import.meta.dirname, "..", "scripts");
 
@@ -203,10 +205,12 @@ function accumulateStepsIntoReport(
 
   let lastTsMs = typeof cursorState.lastTsMs === "number" ? cursorState.lastTsMs : Number.NaN;
   let pendingRework = Boolean(cursorState.pendingRework);
+  let periodDeltaUsd = 0;
   const effectiveTaskId = taskId || "UNASSIGNED";
 
   for (const entry of entries) {
-    const stepTsMs = entry.created_at ? Date.parse(entry.created_at) : Number.NaN;
+    const norm = normalizeTranscriptEntry(entry);
+    const stepTsMs = norm.createdAt ? Date.parse(norm.createdAt) : Number.NaN;
     let deltaSeconds = 0;
     if (Number.isFinite(stepTsMs)) {
       if (Number.isFinite(lastTsMs) && stepTsMs > lastTsMs) {
@@ -254,7 +258,7 @@ function accumulateStepsIntoReport(
       };
     }
 
-    if (typeof entry.exit_code === "number" && entry.exit_code !== 0) {
+    if (norm.failedToolCall) {
       report.totals.failedToolCalls += 1;
       phaseRow.failedToolCalls += 1;
       taskRow.failedToolCalls += 1;
@@ -264,21 +268,33 @@ function accumulateStepsIntoReport(
       pendingRework = true;
     }
 
-    if (typeof entry.model === "string" && entry.model.length > 0) {
-      const inputTokens = Number(entry.input_tokens || 0);
-      const cacheReadTokens = Number(entry.cache_read_tokens || 0);
-      const outputTokens = Number(entry.output_tokens || 0);
-      const toolCalls = Array.isArray(entry.tool_calls) ? entry.tool_calls.length : 0;
+    if (typeof norm.model === "string" && norm.model.length > 0) {
+      const inputTokens = norm.inputTokens;
+      const cacheReadTokens = norm.cacheReadTokens;
+      const cacheWriteTokens = norm.cacheWriteTokens;
+      const outputTokens = norm.outputTokens;
+      const reasoningTokens = norm.reasoningTokens;
+      const toolCalls = norm.toolCalls;
 
-      const { rate, pricingSource } = resolveModelRate(entry.model, pricing);
-      const stepCost = calculateTokenCost(inputTokens, cacheReadTokens, outputTokens, rate);
+      const { rate, pricingSource } = resolveModelRate(norm.model, pricing);
+      const stepCost = calculateTokenCost(inputTokens, cacheReadTokens, outputTokens, rate, {
+        cacheWriteTokens,
+        reasoningTokens,
+      });
 
       report.totals.modelInvocations += 1;
       report.totals.toolCalls += toolCalls;
       report.totals.inputTokens += inputTokens;
       report.totals.cacheReadTokens += cacheReadTokens;
+      if (cacheWriteTokens > 0) {
+        report.totals.cacheWriteTokens = Number(report.totals.cacheWriteTokens || 0) + cacheWriteTokens;
+      }
       report.totals.outputTokens += outputTokens;
+      if (reasoningTokens > 0) {
+        report.totals.reasoningTokens = Number(report.totals.reasoningTokens || 0) + reasoningTokens;
+      }
       report.totals.costUsd = roundUsd(report.totals.costUsd + stepCost);
+      periodDeltaUsd += stepCost;
 
       if (pendingRework) {
         report.totals.reworkInvocations = Number(report.totals.reworkInvocations || 0) + 1;
@@ -304,8 +320,8 @@ function accumulateStepsIntoReport(
       taskRow.outputTokens += outputTokens;
       taskRow.costUsd = roundUsd(taskRow.costUsd + stepCost);
 
-      const modelRow = modelMap.get(entry.model) || {
-        model: entry.model,
+      const modelRow = modelMap.get(norm.model) || {
+        model: norm.model,
         pricingSource,
         invocations: 0,
         inputTokens: 0,
@@ -318,7 +334,7 @@ function accumulateStepsIntoReport(
       modelRow.cacheReadTokens += cacheReadTokens;
       modelRow.outputTokens += outputTokens;
       modelRow.costUsd = roundUsd(modelRow.costUsd + stepCost);
-      modelMap.set(entry.model, modelRow);
+      modelMap.set(norm.model, modelRow);
 
       if (subRow) {
         subRow.invocations += 1;
@@ -351,6 +367,7 @@ function accumulateStepsIntoReport(
   return {
     lastTsMs: Number.isFinite(lastTsMs) ? lastTsMs : cursorState.lastTsMs ?? null,
     pendingRework,
+    periodDeltaUsd,
   };
 }
 
@@ -600,6 +617,7 @@ function runHook() {
     report.budget.softWarnPct = resolvedBudget.softWarnPct;
     report.budget.hardStopPct = resolvedBudget.hardStopPct;
 
+    const prevCost = Number(report.totals.costUsd || 0);
     const changed = processTranscriptRecursive({
       transcriptPath,
       conversationId,
@@ -612,6 +630,10 @@ function runHook() {
       isSubagent: false,
       visited: new Set(),
     });
+    const deltaCost = Number(report.totals.costUsd || 0) - prevCost;
+    if (deltaCost > 0) {
+      recordPeriodSpend(workspaceDir, deltaCost);
+    }
 
     if (changed || (hookEventName === "Stop" && existsSync(targetReportPath))) {
       finalizeDerivedMetrics(report, specDir, workspaceDir, projectConfig, pricing);
@@ -640,6 +662,7 @@ function runHook() {
       adhocReport.budget.limitUsd = adhocBudget.warnAtUsd;
       adhocReport.scopeType = "adhoc";
 
+      const prevAdhocCost = Number(adhocReport.totals.costUsd || 0);
       const changed = processTranscriptRecursive({
         transcriptPath,
         conversationId,
@@ -652,6 +675,10 @@ function runHook() {
         isSubagent: false,
         visited: new Set(),
       });
+      const deltaAdhocCost = Number(adhocReport.totals.costUsd || 0) - prevAdhocCost;
+      if (deltaAdhocCost > 0) {
+        recordPeriodSpend(workspaceDir, deltaAdhocCost);
+      }
 
       if (changed) {
         finalizeDerivedMetrics(adhocReport, null, workspaceDir, projectConfig, pricing);

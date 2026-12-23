@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -62,6 +63,7 @@ function scanPluginsDir(workspaceDir, relDir, scope, config) {
       version: typeof manifest?.version === "string" ? manifest.version : "1.0.0",
       description: typeof manifest?.description === "string" ? manifest.description : "",
       enabled,
+      lifecycleHooks: manifest?.lifecycleHooks && typeof manifest.lifecycleHooks === "object" ? manifest.lifecycleHooks : {},
       capabilities: {
         hasHooks: existsSync(join(pluginDir, "hooks.json")),
         hasMcp: existsSync(join(pluginDir, "mcp_config.json")),
@@ -85,6 +87,38 @@ export function discoverPlugins(workspaceDir, config = null) {
     }
     return a.dirName.localeCompare(b.dirName);
   });
+}
+
+export function runPluginLifecycleHooks(workspaceDir, config, hookName, payload = {}) {
+  const results = [];
+  let plugins = [];
+  try {
+    plugins = discoverPlugins(workspaceDir, config).filter((p) => p.enabled);
+  } catch {
+    return results;
+  }
+  for (const plugin of plugins) {
+    const cmd = plugin.lifecycleHooks?.[hookName];
+    if (typeof cmd !== "string" || !cmd.trim()) {
+      continue;
+    }
+    const pluginDir = resolve(workspaceDir, plugin.path);
+    const proc = spawnSync(cmd, {
+      cwd: pluginDir,
+      shell: true,
+      input: JSON.stringify({ event: hookName, workspaceDir, ...payload }),
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    results.push({
+      plugin: plugin.name,
+      hook: hookName,
+      exitCode: proc.status ?? 1,
+      stdout: String(proc.stdout || "").trim(),
+      stderr: String(proc.stderr || "").trim(),
+    });
+  }
+  return results;
 }
 
 function isManagedEntry(entry) {

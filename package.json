@@ -1,6 +1,6 @@
 {
   "name": "sdd-kit",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "type": "module",
   "description": "Project-agnostic Spec-Driven Development kit with flat Specs/Tasks, agent-managed session binding, centralized budgets, brownfield discovery, executable Gherkin adapters, and CI gates.",
   "bin": {

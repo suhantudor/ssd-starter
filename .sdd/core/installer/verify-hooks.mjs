@@ -1016,7 +1016,7 @@ function testMcpServer() {
 
     expectEqual(responses.get(1).result.serverInfo.name, "sdd-kit", "MCP initialize serverInfo.name");
     expectEqual(responses.get(2).result, {}, "MCP ping");
-    expectEqual(responses.get(3).result.tools.length, 13, "MCP exposes 13 tools");
+    expectEqual(responses.get(3).result.tools.length, 16, "MCP exposes 16 tools");
     for (const id of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21]) {
       expectEqual(Boolean(responses.get(id).result.isError), false, `MCP tool call id=${id} succeeds`);
     }
@@ -1303,6 +1303,708 @@ function testPluginSystem() {
   }
 }
 
+function testV3GlobAndShellGuard() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-v3-glob-"));
+  try {
+    runCli("init.mjs", ["--dir", dir, "--prefix", "GLB", "--mode", "strict"]);
+    const coreRoot = join(dir, ".sdd", "core");
+    const cfgPath = join(dir, ".sdd", "project", "config.json");
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+    cfg.guard.protectedPaths = ["src/**", "!src/**/*.test.ts"];
+    cfg.guard.guardShellCommands = true;
+    writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+    runCli("sdd.mjs", ["new", "GLB-001", "glob-test", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["focus", "GLB-001", "--conversation", "conv-glob", "--dir", dir], dir, coreRoot);
+
+    const denySrc = runHook(
+      "phase-guard.mjs",
+      {
+        cwd: dir,
+        conversationId: "conv-glob",
+        hookEventName: "PreToolUse",
+        toolCall: { name: "write_file", args: { Path: "src/app/index.ts" } },
+      },
+      coreRoot,
+    );
+    expectEqual(denySrc.decision, "deny", "Glob src/** blocks src/app/index.ts");
+
+    const allowTest = runHook(
+      "phase-guard.mjs",
+      {
+        cwd: dir,
+        conversationId: "conv-glob",
+        hookEventName: "PreToolUse",
+        toolCall: { name: "write_file", args: { Path: "src/app/index.test.ts" } },
+      },
+      coreRoot,
+    );
+    expectEqual(allowTest.decision, "allow", "Negation !src/**/*.test.ts allows test file");
+
+    const denyShell = runHook(
+      "phase-guard.mjs",
+      {
+        cwd: dir,
+        conversationId: "conv-glob",
+        hookEventName: "PreToolUse",
+        toolCall: { name: "run_command", args: { CommandLine: "echo bad > src/app/hack.ts" } },
+      },
+      coreRoot,
+    );
+    expectEqual(denyShell.decision, "deny", "Shell command guard blocks redirect into protected path");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testV3MultiFormatResultsAndScanners() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-v3-scan-"));
+  try {
+    // FastAPI app/ directory MUST NOT be short-circuited as Next.js!
+    mkdirSync(join(dir, "app"), { recursive: true });
+    writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = 'demo'\n");
+    writeFileSync(join(dir, "uv.lock"), "");
+    writeFileSync(
+      join(dir, "app", "main.py"),
+      `from fastapi import FastAPI\napp = FastAPI()\n@app.get("/v1/items")\ndef items(): return []\n`,
+    );
+    writeFileSync(join(dir, "schema.graphql"), `type Query {\n  viewer: String\n}\n`);
+    writeFileSync(join(dir, "api.proto"), `service Billing {\n  rpc Charge(Req) returns (Res);\n}\n`);
+
+    runCli("init.mjs", ["--dir", dir, "--prefix", "PYA"]);
+    const coreRoot = join(dir, ".sdd", "core");
+    const cfg = JSON.parse(readFileSync(join(dir, ".sdd", "project", "config.json"), "utf8"));
+    expectEqual(cfg.conventions.verifyCommands, ["uv run pytest"], "uv toolchain detected for Python");
+
+    const cov = JSON.parse(runCli("sdd.mjs", ["coverage", "--json", "--dir", dir], dir, coreRoot));
+    const routes = cov.routes.map((r) => r.route);
+    expectTrue(routes.includes("/v1/items"), "Python FastAPI app/ route discovered");
+    expectTrue(routes.includes("/graphql/Query.viewer"), "GraphQL Query field discovered");
+    expectTrue(routes.includes("/rpc/Billing/Charge"), "gRPC RPC method discovered");
+
+    // Multi-adapter universal test result parsers: JUnit XML + CTRF + TAP + go test -json
+    cfg.bdd.resultsFiles = [
+      ".sdd/.cache/junit.xml",
+      ".sdd/.cache/ctrf.json",
+      ".sdd/.cache/out.tap",
+      ".sdd/.cache/go-test.jsonl",
+    ];
+    writeFileSync(join(dir, ".sdd", "project", "config.json"), JSON.stringify(cfg, null, 2));
+    runCli("sdd.mjs", ["new", "PYA-001", "items", "--dir", dir], dir, coreRoot);
+
+    mkdirSync(join(dir, ".sdd", ".cache"), { recursive: true });
+    writeFileSync(
+      join(dir, ".sdd", ".cache", "junit.xml"),
+      `<testsuite><testcase classname="PYA-001" name="list items"/></testsuite>`,
+    );
+    writeFileSync(
+      join(dir, ".sdd", ".cache", "ctrf.json"),
+      JSON.stringify({ results: { tests: [{ name: "PYA-001 create item", status: "passed" }] } }),
+    );
+    writeFileSync(
+      join(dir, ".sdd", ".cache", "out.tap"),
+      `TAP version 14\n1..1\nnot ok 1 - PYA-001 delete item\n`,
+    );
+    writeFileSync(
+      join(dir, ".sdd", ".cache", "go-test.jsonl"),
+      `${JSON.stringify({ Action: "pass", Package: "pkg/items", Test: "TestPYA-001Sync" })}\n`,
+    );
+
+    const statusOut = runCli("sdd.mjs", ["status", "--spec", "PYA-001", "--dir", dir], dir, coreRoot);
+    expectMatch(statusOut, /3 passed, 1 failed/, "Aggregates JUnit+CTRF+TAP+go-test-json results");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testV3ProfilesArchiveWorkflowsAndEcosystem() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-v3-eco-"));
+  try {
+    mkdirSync(join(dir, "apps", "web"), { recursive: true });
+    mkdirSync(join(dir, "apps", "api"), { recursive: true });
+    writeFileSync(join(dir, "apps", "web", "tsconfig.json"), "{}");
+    writeFileSync(join(dir, "apps", "api", "go.mod"), "module api\n");
+    writeFileSync(join(dir, "yarn.lock"), "");
+
+    runCli("init.mjs", ["--dir", dir, "--prefix", "MON", "--profile", "strict", "--ide", "claude-code,cursor,codex,copilot", "--ci", "gitlab"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    // Monorepo language detection + IDE sync + CI gen
+    const cfg = JSON.parse(readFileSync(join(dir, ".sdd", "project", "config.json"), "utf8"));
+    expectTrue(cfg.languages.includes("ts") && cfg.languages.includes("go"), "Monorepo detects ts and go");
+    expectEqual(existsSync(join(dir, "CLAUDE.md")), true, "claude-code CLAUDE.md synced");
+    expectEqual(existsSync(join(dir, ".mcp.json")), true, ".mcp.json synced");
+    expectEqual(existsSync(join(dir, ".cursor", "rules", "sdd-kit.mdc")), true, "cursor rule synced");
+    expectEqual(existsSync(join(dir, "AGENTS.md")), true, "codex AGENTS.md synced");
+    expectEqual(existsSync(join(dir, ".github", "copilot-instructions.md")), true, "copilot instructions synced");
+    expectEqual(existsSync(join(dir, ".gitlab-ci.yml")), true, "gitlab CI generated");
+
+    // Custom surface + template override
+    mkdirSync(join(dir, ".sdd", "project", "templates"), { recursive: true });
+    writeFileSync(join(dir, ".sdd", "project", "templates", "spec.md"), "# Custom Spec <ID>: <Feature Title>\n");
+    runCli("sdd.mjs", ["new", "MON-001", "mobile-sync", "--type", "feature", "--domain", "mobile", "--surfaces", "mobile,data,infra", "--dir", dir], dir, coreRoot);
+    const specDir = join(dir, ".sdd", "project", "specs", "MON-001-mobile-sync");
+    expectMatch(readFileSync(join(specDir, "spec.md"), "utf8"), /# Custom Spec MON-001/, "Project template override used");
+    expectEqual(existsSync(join(specDir, "scenarios", "mobile.feature")), true, "Built-in mobile.feature created");
+    expectEqual(existsSync(join(specDir, "scenarios", "data.feature")), true, "Built-in data.feature created");
+    expectEqual(existsSync(join(specDir, "scenarios", "infra.feature")), true, "Built-in infra.feature created");
+
+    // Strict transition guard blocks jump SPEC -> BUILD
+    let jumpBlocked = false;
+    try {
+      runCli("sdd.mjs", ["phase", "BUILD", "--spec", "MON-001", "--dir", dir], dir, coreRoot);
+    } catch {
+      jumpBlocked = true;
+    }
+    expectEqual(jumpBlocked, true, "Strict profile blocks phase jump SPEC -> BUILD");
+
+    // Tree filter + archive/unarchive
+    const filtered = JSON.parse(runCli("sdd.mjs", ["tree", "--domain", "mobile", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(filtered.specs.length, 1, "tree --domain filters matching spec");
+    runCli("sdd.mjs", ["archive", "MON-001", "--dir", dir], dir, coreRoot);
+    expectEqual(existsSync(join(dir, ".sdd", "project", "archive", "MON-001-mobile-sync", "state.json")), true, "Spec moved to archive/");
+    runCli("sdd.mjs", ["archive", "MON-001", "--unarchive", "--dir", dir], dir, coreRoot);
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "MON-001-mobile-sync", "state.json")), true, "Spec restored from archive/");
+
+    // Budget record + period spend + circuit breaker + Claude Code transcript format
+    const budgetPath = join(dir, ".sdd", "project", "budget.json");
+    const bCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
+    bCfg.periods = { dailyUsd: 0.01, enforce: true };
+    bCfg.limits = { maxInvocationsPerSpec: 2, enforce: true };
+    writeFileSync(budgetPath, JSON.stringify(bCfg, null, 2));
+
+    runCli(
+      "sdd.mjs",
+      ["budget", "record", "--spec", "MON-001", "--model", "claude-sonnet", "--input", "10000", "--output", "1000", "--cache-write", "2000", "--dir", dir],
+      dir,
+      coreRoot,
+    );
+    const rep = JSON.parse(readFileSync(join(specDir, "expense-report.json"), "utf8"));
+    expectTrue(rep.totals.costUsd > 0.01, "budget record calculates cost including cache_write");
+
+    runCli("sdd.mjs", ["focus", "MON-001", "--conversation", "conv-period", "--dir", dir], dir, coreRoot);
+    const periodGate = runHook(
+      "budget-gate.mjs",
+      { cwd: dir, conversationId: "conv-period", hookEventName: "PreInvocation" },
+      coreRoot,
+    );
+    expectEqual(periodGate.terminationBehavior, "terminate", "Daily period budget terminates when enforced");
+
+    // Stateful workflow create + run + resume + --input + when condition
+    runCli("sdd.mjs", ["workflow", "create", "release-check", "--mode", "sequential", "--dir", dir], dir, coreRoot);
+    const runOut = JSON.parse(
+      runCli("sdd.mjs", ["workflow", "run", "release-check", "--spec", "MON-001", "--json", "--dir", dir], dir, coreRoot),
+    );
+    expectTrue(Boolean(runOut.runId), "Stateful workflow run persists runId");
+    const resumed = JSON.parse(
+      runCli("sdd.mjs", ["workflow", "resume", runOut.runId, "--step", "final-gate", "--verdict", "PASS", "--json", "--dir", dir], dir, coreRoot),
+    );
+    expectEqual(resumed.steps.find((s) => s.id === "final-gate").status, "completed", "workflow resume marks step completed");
+
+    // MCP prompts + new tools + .feature resource
+    const mcpLines = [
+      { jsonrpc: "2.0", id: 1, method: "prompts/list", params: {} },
+      { jsonrpc: "2.0", id: 2, method: "prompts/get", params: { name: "sdd-review-spec", arguments: { spec: "MON-001" } } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "sdd_focus", arguments: { mode: "adhoc" } } },
+      { jsonrpc: "2.0", id: 4, method: "resources/list", params: {} },
+    ];
+    const mcpOut = execFileSync(process.execPath, [join(coreRoot, "mcp", "server.mjs")], {
+      cwd: dir,
+      input: `${mcpLines.map((l) => JSON.stringify(l)).join("\n")}\n`,
+      encoding: "utf8",
+    });
+    const mcpRes = new Map(mcpOut.trim().split("\n").map((l) => JSON.parse(l)).map((m) => [m.id, m]));
+    expectEqual(mcpRes.get(1).result.prompts.length, 3, "MCP exposes 3 prompts");
+    expectMatch(mcpRes.get(2).result.messages[0].content.text, /MON-001/, "MCP prompts/get interpolates spec");
+    expectEqual(Boolean(mcpRes.get(3).result.isError), false, "MCP sdd_focus succeeds");
+    expectTrue(
+      mcpRes.get(4).result.resources.some((r) => r.uri === "sdd://spec/MON-001/scenarios/mobile.feature"),
+      "MCP resources/list exposes .feature files",
+    );
+
+    const doctor = JSON.parse(runCli("sdd.mjs", ["doctor", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(doctor.ok, true, "sdd doctor ok=true with schemas and v3 config");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testV3FullCoverageAudit() {
+  // 1. budget record exact pricing.json lookup + cacheWritePer1M + EUR formatting + Cache Write Tokens row
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-budget-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "AUD"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const budgetPath = join(dir, ".sdd", "project", "budget.json");
+      const bCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
+      bCfg.currency = "EUR";
+      writeFileSync(budgetPath, JSON.stringify(bCfg, null, 2));
+      runCli("sdd.mjs", ["new", "AUD-001", "pricing", "--dir", dir], dir, coreRoot);
+      const specDir = join(dir, ".sdd", "project", "specs", "AUD-001-pricing");
+      const recOut = JSON.parse(
+        runCli(
+          "sdd.mjs",
+          [
+            "budget", "record", "--spec", "AUD-001", "--model", "claude-sonnet",
+            "--input", "100000", "--cache-write", "100000", "--output", "10000",
+            "--json", "--dir", dir,
+          ],
+          dir,
+          coreRoot,
+        ),
+      );
+      // 0.1*3.0 + 0.1*3.75 + 0.01*15.0 = 0.30 + 0.375 + 0.15 = 0.825
+      expectEqual(recOut.costUsd, 0.825, "budget record uses exact pricing.json rates (claude-sonnet + cache_write)");
+      const repMd = readFileSync(join(specDir, "expense-report.md"), "utf8");
+      expectMatch(repMd, /Cache Write Tokens/, "expense-report.md shows Cache Write Tokens");
+      expectMatch(repMd, /€0\.8250/, "expense-report.md formats EUR currency symbol");
+      const repJson = JSON.parse(readFileSync(join(specDir, "expense-report.json"), "utf8"));
+      expectEqual(repJson.byModel[0].pricingSource, "pricing.json", "budget record resolves pricingSource=pricing.json");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 2. Cross-agent transcript adapters: Claude Code, Codex/OpenAI, OTel gen_ai.*, local $0 ollama
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-telemetry-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "TEL"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      runCli("sdd.mjs", ["new", "TEL-001", "agents", "--dir", dir], dir, coreRoot);
+      const specDir = join(dir, ".sdd", "project", "specs", "TEL-001-agents");
+      const transcriptPath = join(dir, "mixed.jsonl");
+      const lines = [
+        // Claude Code: 100k input ($0.30) + 100k cache_creation ($0.375) + 10k output ($0.15) = 0.825
+        { message: { model: "claude-sonnet", usage: { input_tokens: 100_000, cache_creation_input_tokens: 100_000, cache_read_input_tokens: 0, output_tokens: 10_000 } } },
+        // Codex/OpenAI: 200k prompt (100k cached -> 100k uncached $0.25 + 100k cached $0.025) + 10k completion ($0.15) + 10k reasoning ($0.15) = 0.575
+        { model: "gpt-5", usage: { prompt_tokens: 200_000, completion_tokens: 10_000, prompt_tokens_details: { cached_tokens: 100_000 }, completion_tokens_details: { reasoning_tokens: 10_000 } } },
+        // OTel gen_ai.*: 100k input ($0.03) + 10k output ($0.025) = 0.055
+        { attributes: { "gen_ai.request.model": "gemini-2.5-flash", "gen_ai.usage.input_tokens": 100_000, "gen_ai.usage.output_tokens": 10_000 } },
+        // Local ollama: $0
+        { model: "ollama", input_tokens: 500_000, cache_read_tokens: 0, output_tokens: 100_000 },
+      ];
+      writeFileSync(transcriptPath, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+      runCli("expense-tracker.mjs", ["--transcript", transcriptPath, "--spec", specDir, "--workspace", dir], dir, coreRoot);
+      const rep = JSON.parse(readFileSync(join(specDir, "expense-report.json"), "utf8"));
+      expectEqual(rep.totals.modelInvocations, 4, "All 4 cross-agent transcript entries counted");
+      expectEqual(rep.totals.costUsd, 1.455, "Exact sum across Claude+Codex+OTel+ollama = 1.455");
+      expectEqual(rep.totals.cacheWriteTokens, 100_000, "Tracks cacheWriteTokens from Claude Code");
+      expectEqual(rep.totals.reasoningTokens, 10_000, "Tracks reasoningTokens from Codex");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 3. Budget gate enforcement: taskHardCapUsd, phaseCaps+enforcePhaseCaps, maxInvocationsPerSpec, downgradeOnSoftWarn
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-gates-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "GAT"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const cfgPath = join(dir, ".sdd", "project", "config.json");
+      const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+      cfg.routing.downgradeOnSoftWarn = true;
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+      runCli("sdd.mjs", ["new", "GAT-001", "caps", "--budget", "1.00", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["task", "add", "--tag", "API", "Do work", "--spec", "GAT-001", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["task", "start", "T1", "--spec", "GAT-001", "--conversation", "conv-gat", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["budget", "record", "--spec", "GAT-001", "--model", "gemini-2.5-pro", "--cost", "0.80", "--task", "T1", "--phase", "SPEC", "--dir", dir], dir, coreRoot);
+
+      // 3a. Soft warn with downgradeOnSoftWarn hint
+      const warn = runHook("budget-gate.mjs", { cwd: dir, conversationId: "conv-gat", hookEventName: "PreInvocation" }, coreRoot);
+      expectEqual(warn.terminationBehavior, "", "Soft warn does not terminate");
+      expectMatch(warn.injectSteps[0].systemMessage.systemMessage, /Auto-downgrade advised/, "downgradeOnSoftWarn injects hint");
+
+      // 3b. taskHardCapUsd hard stop
+      const budgetPath = join(dir, ".sdd", "project", "budget.json");
+      const bCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
+      bCfg.defaults.taskHardCapUsd = 0.5;
+      writeFileSync(budgetPath, JSON.stringify(bCfg, null, 2));
+      const taskStop = runHook("budget-gate.mjs", { cwd: dir, conversationId: "conv-gat", hookEventName: "PreInvocation" }, coreRoot);
+      expectEqual(taskStop.terminationBehavior, "terminate", "taskHardCapUsd terminates active task");
+
+      // 3c. phaseCaps + enforcePhaseCaps hard stop
+      bCfg.defaults.taskHardCapUsd = null;
+      bCfg.defaults.phaseCaps = { SPEC: 0.5 };
+      bCfg.defaults.enforcePhaseCaps = true;
+      writeFileSync(budgetPath, JSON.stringify(bCfg, null, 2));
+      const phaseStop = runHook("budget-gate.mjs", { cwd: dir, conversationId: "conv-gat", hookEventName: "PreInvocation" }, coreRoot);
+      expectEqual(phaseStop.terminationBehavior, "terminate", "phaseCaps + enforcePhaseCaps terminates");
+
+      // 3d. maxInvocationsPerSpec circuit breaker even with $0 spend cap
+      bCfg.defaults.enforcePhaseCaps = false;
+      bCfg.defaults.phaseCaps = {};
+      bCfg.limits = { maxInvocationsPerSpec: 1, enforce: true };
+      writeFileSync(budgetPath, JSON.stringify(bCfg, null, 2));
+      const limitStop = runHook("budget-gate.mjs", { cwd: dir, conversationId: "conv-gat", hookEventName: "PreInvocation" }, coreRoot);
+      expectEqual(limitStop.terminationBehavior, "terminate", "maxInvocationsPerSpec circuit breaker terminates");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 4. Multi-framework & custom scanners (Spring, ASP.NET, Axum, Rails, Laravel, CLI, customScanners)
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-scanners-"));
+    try {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      mkdirSync(join(dir, "config"), { recursive: true });
+      mkdirSync(join(dir, "routes"), { recursive: true });
+      writeFileSync(join(dir, "src", "OrderController.java"), `@GetMapping("/api/orders")\nclass OrderController {}\n`);
+      writeFileSync(join(dir, "src", "HealthController.cs"), `[HttpGet("health")]\nclass HealthController {}\n`);
+      writeFileSync(join(dir, "src", "main.rs"), `Router::new().route("/metrics", get(h));\n`);
+      writeFileSync(join(dir, "config", "routes.rb"), `  get "/posts"\n`);
+      writeFileSync(join(dir, "routes", "api.php"), `Route::post("/hooks", fn() => null);\n`);
+      writeFileSync(join(dir, "src", "cli.ts"), `program.command("deploy");\n`);
+      writeFileSync(join(dir, "src", "events.ts"), `registerEvent("user.created");\n`);
+
+      runCli("init.mjs", ["--dir", dir, "--prefix", "SCN"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const cfgPath = join(dir, ".sdd", "project", "config.json");
+      const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+      cfg.languages = [];
+      cfg.discovery = {
+        scanners: ["jvm-dotnet", "rust-web", "ruby-php", "cli"],
+        customScanners: [
+          {
+            name: "events",
+            kind: "event",
+            roots: ["src"],
+            extensions: [".ts"],
+            pattern: 'registerEvent\\("([^"]+)"\\)',
+            routePrefix: "/events/",
+          },
+        ],
+      };
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+      const cov = JSON.parse(runCli("sdd.mjs", ["coverage", "--json", "--dir", dir], dir, coreRoot));
+      const routes = cov.routes.map((r) => r.route);
+      for (const expected of ["/api/orders", "/health", "/metrics", "/posts", "/hooks", "/cli/deploy", "/events/user.created"]) {
+        expectTrue(routes.includes(expected), `Scanner discovered ${expected}`);
+      }
+      expectEqual(cov.byKind.cli.total, 1, "byKind tracks cli surface");
+      expectEqual(cov.byKind.event.total, 1, "byKind tracks custom event surface");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 5. Lite profile, bugfix type, custom language, and monorepo workspaces guard + verify
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-ws-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--profile", "lite", "--lang", "zig", "--allow-custom-lang", "--prefix", "ZIG"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const cfgPath = join(dir, ".sdd", "project", "config.json");
+      const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+      cfg.workspaces = {
+        api: {
+          path: "packages/api",
+          idPrefix: "API",
+          protectedPaths: ["packages/api/src/**"],
+          mode: "strict",
+          verifyCommands: ['node -e "process.exit(0)"'],
+        },
+      };
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+      runCli("sdd.mjs", ["new", "fix-crash", "--type", "bugfix", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["approve", "--spec", "ZIG-001", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["audit", "--spec", "ZIG-001", "--dir", dir], dir, coreRoot);
+      runCli("ci-check.mjs", ["--dir", dir, "--allow-active"], dir, coreRoot);
+
+      runCli("sdd.mjs", ["new", "orders", "--workspace", "api", "--dir", dir], dir, coreRoot);
+      expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "API-001-orders", "state.json")), true, "Workspace idPrefix assigned API-001");
+      runCli("sdd.mjs", ["focus", "API-001", "--conversation", "conv-ws", "--dir", dir], dir, coreRoot);
+
+      const wsDeny = runHook(
+        "phase-guard.mjs",
+        {
+          cwd: dir,
+          conversationId: "conv-ws",
+          hookEventName: "PreToolUse",
+          toolCall: { name: "write_file", args: { Path: "packages/api/src/index.ts" } },
+        },
+        coreRoot,
+      );
+      expectEqual(wsDeny.decision, "deny", "Workspace strict mode blocks edit even when root is advisory");
+
+      const verifyJson = JSON.parse(
+        runCli("sdd.mjs", ["verify", "--spec", "API-001", "--run-checks", "--json", "--dir", dir], dir, coreRoot),
+      );
+      expectEqual(verifyJson.verifyCommands[0].status, "passed", "verify runs workspace verifyCommands");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 6. Stateful workflows: override core, --input, when condition, step chaining, parallelGroup
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-wf-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "WFV"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const wfDir = join(dir, ".sdd", "project", "workflows", "multi-angle-review");
+      mkdirSync(wfDir, { recursive: true });
+      writeFileSync(join(wfDir, "WORKFLOW.md"), "# Overridden Workflow\n");
+      writeFileSync(
+        join(wfDir, "workflow.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          name: "multi-angle-review",
+          description: "Project override",
+          mode: "parallel",
+          runbook: "WORKFLOW.md",
+          inputs: { type: "object", properties: { env: { type: "string", default: "dev" } } },
+          steps: [
+            { id: "step1", kind: "command", command: "echo hello-world" },
+            { id: "chained", kind: "command", when: "inputs.env == staging", command: "echo {{steps.step1.stdout}}-{{inputs.env}}" },
+            { id: "skipped_step", kind: "command", when: "inputs.env == prod", command: "echo never" },
+            { id: "par1", kind: "command", parallelGroup: "pgrp", command: "echo p1" },
+            { id: "par2", kind: "command", parallelGroup: "pgrp", command: "echo p2" },
+          ],
+        }),
+      );
+
+      const list = JSON.parse(runCli("sdd.mjs", ["workflow", "list", "--json", "--dir", dir], dir, coreRoot));
+      const override = list.workflows.find((w) => w.name === "multi-angle-review");
+      expectEqual(override.overridesCore, true, "Project workflow overrides core workflow");
+
+      const run = JSON.parse(
+        runCli("sdd.mjs", ["workflow", "run", "multi-angle-review", "--input", "env=staging", "--json", "--dir", dir], dir, coreRoot),
+      );
+      expectEqual(run.ok, true, "Advanced workflow run ok=true");
+      expectEqual(run.steps.find((s) => s.id === "chained").stdout, "hello-world-staging", "Step chaining + --input interpolation work");
+      expectEqual(run.steps.find((s) => s.id === "skipped_step").status, "skipped", "when condition skips non-matching step");
+      expectEqual(run.steps.find((s) => s.id === "par1").status, "passed", "parallelGroup step 1 passed");
+      expectEqual(run.steps.find((s) => s.id === "par2").status, "passed", "parallelGroup step 2 passed");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 7. Plugin lifecycleHooks (onApprove, onCiCheck) + ci-init --git-hooks + doctor schema validation
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-audit-hooks-"));
+    try {
+      mkdirSync(join(dir, ".git"), { recursive: true });
+      runCli("init.mjs", ["--dir", dir, "--prefix", "PLG"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const markerPath = join(dir, "approved-hook.txt");
+      const pluginDir = join(dir, ".sdd", "project", "plugins", "life-hook");
+      mkdirSync(pluginDir, { recursive: true });
+      writeFileSync(
+        join(pluginDir, "plugin.json"),
+        JSON.stringify({
+          name: "life-hook",
+          version: "1.0.0",
+          lifecycleHooks: {
+            onApprove: `node -e 'require("node:fs").writeFileSync(${JSON.stringify(markerPath)}, "ok")'`,
+            onCiCheck: `node -e 'process.exit(1)'`,
+          },
+        }),
+      );
+      runCli("sdd.mjs", ["plugin", "sync", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["new", "PLG-001", "hook-test", "--dir", dir], dir, coreRoot);
+      runCli("sdd.mjs", ["approve", "--spec", "PLG-001", "--dir", dir], dir, coreRoot);
+      expectEqual(existsSync(markerPath), true, "Plugin lifecycleHooks.onApprove executed");
+
+      let ciBlocked = false;
+      try {
+        runCli("ci-check.mjs", ["--dir", dir, "--allow-active"], dir, coreRoot);
+      } catch {
+        ciBlocked = true;
+      }
+      expectEqual(ciBlocked, true, "Plugin lifecycleHooks.onCiCheck failure fails ci-check.mjs");
+
+      runCli("sdd.mjs", ["ci-init", "--provider", "github", "--git-hooks", "--dir", dir], dir, coreRoot);
+      expectEqual(existsSync(join(dir, ".github", "workflows", "sdd-check.yml")), true, "ci-init generates GitHub Actions workflow");
+      expectEqual(existsSync(join(dir, ".git", "hooks", "pre-push")), true, "ci-init --git-hooks installs pre-push hook");
+
+      // Doctor schema validation catches invalid profile
+      const cfgPath = join(dir, ".sdd", "project", "config.json");
+      const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+      cfg.profile = "bogus";
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+      const doc = JSON.parse(runCli("sdd.mjs", ["doctor", "--json", "--dir", dir], dir, coreRoot));
+      expectEqual(doc.ok, false, "sdd doctor fails on invalid config schema");
+      expectEqual(doc.checks.find((c) => c.name === "schema-config").ok, false, "schema-config reports invalid profile");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+}
+
+function testV3DeepAuditRegressions() {
+  // 1. Plain prefix "src" must NOT match sibling "src2/foo.ts"
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-deep-glob-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "PRX", "--mode", "strict"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const cfgPath = join(dir, ".sdd", "project", "config.json");
+      const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+      cfg.guard.protectedPaths = ["src"];
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+      const denySrc = runHook(
+        "phase-guard.mjs",
+        { cwd: dir, conversationId: "c1", hookEventName: "PreToolUse", toolCall: { name: "write_file", args: { Path: "src/foo.ts" } } },
+        coreRoot,
+      );
+      expectEqual(denySrc.decision, "deny", 'Plain "src" blocks "src/foo.ts"');
+
+      const allowSrc2 = runHook(
+        "phase-guard.mjs",
+        { cwd: dir, conversationId: "c1", hookEventName: "PreToolUse", toolCall: { name: "write_file", args: { Path: "src2/foo.ts" } } },
+        coreRoot,
+      );
+      expectEqual(allowSrc2.decision, "allow", 'Plain "src" must NOT block "src2/foo.ts"');
+
+      // 2. Custom pre-build phase DESIGN blocked before approval, allowed after approval
+      cfg.lifecycle = { phases: ["DESIGN", "BUILD", "DONE"] };
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+      runCli("sdd.mjs", ["new", "PRX-001", "custom-phase", "--dir", dir], dir, coreRoot);
+      const statePath = join(dir, ".sdd", "project", "specs", "PRX-001-custom-phase", "state.json");
+      const st = JSON.parse(readFileSync(statePath, "utf8"));
+      st.phase = "DESIGN";
+      writeFileSync(statePath, JSON.stringify(st, null, 2));
+      runCli("sdd.mjs", ["focus", "PRX-001", "--conversation", "c-des", "--dir", dir], dir, coreRoot);
+
+      const denyDesign = runHook(
+        "phase-guard.mjs",
+        { cwd: dir, conversationId: "c-des", hookEventName: "PreToolUse", toolCall: { name: "write_file", args: { Path: "src/a.ts" } } },
+        coreRoot,
+      );
+      expectEqual(denyDesign.decision, "deny", "Custom pre-build phase DESIGN blocks unapproved edit");
+
+      runCli("sdd.mjs", ["approve", "--spec", "PRX-001", "--dir", dir], dir, coreRoot);
+      const allowDesign = runHook(
+        "phase-guard.mjs",
+        { cwd: dir, conversationId: "c-des", hookEventName: "PreToolUse", toolCall: { name: "write_file", args: { Path: "src/a.ts" } } },
+        coreRoot,
+      );
+      expectEqual(allowDesign.decision, "allow", "Custom pre-build phase DESIGN allows approved edit");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 3. Workflow sequential pause & resume (PASS executes downstream; BLOCKED halts)
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-deep-wf-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "WFP"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const marker = join(dir, "downstream.txt");
+      const wfDir = join(dir, ".sdd", "project", "workflows", "pause-test");
+      mkdirSync(wfDir, { recursive: true });
+      writeFileSync(join(wfDir, "WORKFLOW.md"), "# Pause Test\n");
+      writeFileSync(
+        join(wfDir, "workflow.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          name: "pause-test",
+          description: "Test pause before downstream command",
+          mode: "sequential",
+          runbook: "WORKFLOW.md",
+          steps: [
+            { id: "cmd1", kind: "command", command: "echo step1" },
+            { id: "agent1", kind: "agent", role: "sdd-reviewer", routingPhase: "REVIEW", prompt: "Review" },
+            { id: "cmd2", kind: "command", command: `node -e 'require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")'` },
+          ],
+        }),
+      );
+
+      const paused = JSON.parse(runCli("sdd.mjs", ["workflow", "run", "pause-test", "--json", "--dir", dir], dir, coreRoot));
+      expectEqual(paused.steps[0].status, "passed", "cmd1 passed before pause");
+      expectEqual(paused.steps[1].status, "awaiting_agent", "agent1 awaiting_agent");
+      expectEqual(paused.steps[2].status, "pending", "cmd2 held pending while paused");
+      expectEqual(existsSync(marker), false, "cmd2 must NOT execute prematurely");
+
+      // Resume with BLOCKED halts workflow (exits non-zero with JSON stdout)
+      let blockedRaw = "";
+      let blockedExitCode = 0;
+      try {
+        blockedRaw = runCli("sdd.mjs", ["workflow", "resume", paused.runId, "--step", "agent1", "--verdict", "BLOCKED", "--json", "--dir", dir], dir, coreRoot);
+      } catch (err) {
+        blockedExitCode = err?.status ?? 1;
+        blockedRaw = String(err?.stdout || "");
+      }
+      expectEqual(blockedExitCode, 1, "Resuming with BLOCKED exits with code 1");
+      const blocked = JSON.parse(blockedRaw);
+      expectEqual(blocked.ok, false, "Resuming with BLOCKED sets ok=false");
+      expectEqual(blocked.steps[2].status, "skipped", "cmd2 skipped when agent1 BLOCKED");
+      expectEqual(existsSync(marker), false, "cmd2 still not executed on BLOCKED");
+
+      // Resume fresh run with PASS executes downstream cmd2
+      const paused2 = JSON.parse(runCli("sdd.mjs", ["workflow", "run", "pause-test", "--json", "--dir", dir], dir, coreRoot));
+      const passed = JSON.parse(
+        runCli("sdd.mjs", ["workflow", "resume", paused2.runId, "--step", "agent1", "--verdict", "PASS", "--json", "--dir", dir], dir, coreRoot),
+      );
+      expectEqual(passed.ok, true, "Resuming with PASS sets ok=true");
+      expectEqual(passed.steps[2].status, "passed", "cmd2 executes on PASS");
+      expectEqual(existsSync(marker), true, "cmd2 side effect materialized on PASS");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 4. Enhanced sdd search + EUR currency & domain metadata consistency
+  {
+    const dir = mkdtempSync(join(tmpdir(), "sdd-deep-search-"));
+    try {
+      runCli("init.mjs", ["--dir", dir, "--prefix", "SRC"]);
+      const coreRoot = join(dir, ".sdd", "core");
+      const budgetPath = join(dir, ".sdd", "project", "budget.json");
+      const bCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
+      bCfg.currency = "EUR";
+      writeFileSync(budgetPath, JSON.stringify(bCfg, null, 2));
+
+      runCli("sdd.mjs", ["new", "SRC-001", "invoices", "--domain", "billing", "--dir", dir], dir, coreRoot);
+      const specDir = join(dir, ".sdd", "project", "specs", "SRC-001-invoices");
+      writeFileSync(join(specDir, "scenarios", "api.feature"), `@web @api @spec:SRC-001\nFeature: Invoices\n  @happy-path\n  Scenario: UniqueTokenFeatureX\n    When I request "/api/invoices"\n    Then status is 200\n`);
+      writeFileSync(join(specDir, "changes.md"), "# Changes\n## Change #1\nUniqueTokenChangeY\n");
+      runCli("sdd.mjs", ["budget", "record", "--spec", "SRC-001", "--model", "claude-sonnet", "--cost", "1.5", "--dir", dir], dir, coreRoot);
+
+      const featHit = JSON.parse(runCli("sdd.mjs", ["search", "UniqueTokenFeatureX", "--json", "--dir", dir], dir, coreRoot));
+      expectEqual(featHit.hits.length, 1, "search finds token in scenarios/*.feature");
+      const chgHit = JSON.parse(runCli("sdd.mjs", ["search", "UniqueTokenChangeY", "--json", "--dir", dir], dir, coreRoot));
+      expectEqual(chgHit.hits.length, 1, "search finds token in changes.md");
+
+      const explainProj = runCli("sdd.mjs", ["explain", "--dir", dir], dir, coreRoot);
+      expectMatch(explainProj, /€1\.5000/, "explain project formats EUR");
+      const explainSpec = runCli("sdd.mjs", ["explain", "SRC-001", "--dir", dir], dir, coreRoot);
+      expectMatch(explainSpec, /domain=billing/, "explain spec includes domain");
+      expectMatch(explainSpec, /€1\.5000/, "explain spec formats EUR");
+      const treeOut = runCli("sdd.mjs", ["tree", "--budget", "--dir", dir], dir, coreRoot);
+      expectMatch(treeOut, /€1\.50/, "tree --budget formats EUR");
+      const prOut = runCli("sdd.mjs", ["pr-summary", "--spec", "SRC-001", "--dir", dir], dir, coreRoot);
+      expectMatch(prOut, /€1\.5000/, "pr-summary formats EUR");
+      expectMatch(prOut, /billing/, "pr-summary includes domain");
+
+      runCli("sdd.mjs", ["archive", "SRC-001", "--dir", dir], dir, coreRoot);
+      const missArchived = JSON.parse(runCli("sdd.mjs", ["search", "UniqueTokenFeatureX", "--json", "--dir", dir], dir, coreRoot));
+      expectEqual(missArchived.hits.length, 0, "search excludes archived specs by default");
+      const findArchived = JSON.parse(runCli("sdd.mjs", ["search", "UniqueTokenFeatureX", "--include-archived", "--json", "--dir", dir], dir, coreRoot));
+      expectEqual(findArchived.hits.length, 1, "search --include-archived finds archived spec");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 5. Core agent hygiene check (no v1 epics/ or project-specific leaks)
+  const qaText = readFileSync(join(CORE_ROOT, "agents", "sdd-qa.md"), "utf8");
+  expectTrue(!qaText.includes("epics/<EP-ID>"), "sdd-qa.md has no legacy epics/<EP-ID> path");
+  const revText = readFileSync(join(CORE_ROOT, "agents", "sdd-reviewer.md"), "utf8");
+  expectTrue(!revText.includes("D1/SQLite"), "sdd-reviewer.md has no D1/SQLite leak");
+  expectTrue(!revText.includes("withCustomerAuth"), "sdd-reviewer.md has no withCustomerAuth leak");
+}
+
 function main() {
   testMultiStackInit();
   testGoAdapterAndCucumberTelemetry();
@@ -1317,6 +2019,11 @@ function main() {
   testMcpServer();
   testPortableWorkflows();
   testPluginSystem();
+  testV3GlobAndShellGuard();
+  testV3MultiFormatResultsAndScanners();
+  testV3ProfilesArchiveWorkflowsAndEcosystem();
+  testV3FullCoverageAudit();
+  testV3DeepAuditRegressions();
 
   const tempRoot = mkdtempSync(join(tmpdir(), "sdd-kit-verify-v11-"));
   try {

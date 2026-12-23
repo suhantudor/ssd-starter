@@ -36,7 +36,7 @@ function extractTargetPath(args) {
 function extractWrittenContent(args) {
   if (!args || typeof args !== "object") return "";
   const parts = [];
-  for (const key of ["Content", "Replacement", "CodeContent", "ReplacementContent"]) {
+  for (const key of ["Content", "content", "Replacement", "new_string", "CodeContent", "ReplacementContent"]) {
     if (typeof args[key] === "string") {
       parts.push(args[key]);
     }

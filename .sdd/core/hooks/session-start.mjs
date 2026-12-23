@@ -40,7 +40,7 @@ function main() {
   }
 
   const lines = [
-    `SDD Kit active for ${projectName} (prefix: ${idPrefix}, guard: ${guardMode}, adapter: ${adapter}).`,
+    `SDD Kit active for ${projectName} (prefix: ${idPrefix}, profile: ${projectConfig.profile || "standard"}, guard: ${guardMode}, adapter: ${adapter}).`,
     `Specs: ${specs.length} total, ${openSpecs.length} open${driftedIds.length > 0 ? `, drifted: ${driftedIds.join(", ")}` : ""}.`,
   ];
 
@@ -60,7 +60,7 @@ function main() {
   }
 
   lines.push(
-    "Session starts in Free-Form mode. Use `sdd_*` MCP tools (e.g., `sdd_status`, `sdd_tree`, `sdd_budget`) or workflows in `.sdd/core/workflows/` (`sdd workflow list`).",
+    "Session starts in Free-Form mode. Use `sdd_*` MCP tools (e.g., `sdd_focus`, `sdd_status`, `sdd_tree`, `sdd_budget`) or workflows in `.sdd/core/workflows/` (`sdd workflow list`).",
   );
 
   process.stdout.write(

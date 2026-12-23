@@ -3,16 +3,37 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 
+import { matchesPathPatterns } from "./glob.mjs";
 import { formatLanguagesLabel, resolveLanguageExtensions } from "./presets.mjs";
+import { getEffectiveVerifyCommands, resolveProfile, resolveSpecType } from "./profiles.mjs";
+import { runDiscoveryScanners } from "./scanners.mjs";
+import { parseCucumberJsonResults, parseTestResults } from "./test-results.mjs";
+
+export { parseCucumberJsonResults, parseTestResults };
 
 export const DEFAULT_PROJECT_CONFIG = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   enabled: true,
+  profile: "standard",
   idPrefix: "",
   specsDir: ".sdd/project/specs",
+  archiveDir: ".sdd/project/archive",
   budgetFile: ".sdd/project/budget.json",
   ledgerFile: ".sdd/project/ledger.csv",
   languages: [],
+  customLanguages: {},
+  workspaces: {},
+  surfaces: {},
+  discovery: {
+    scanners: "auto",
+    customScanners: [],
+  },
+  lifecycle: {
+    allowConcurrentSpecs: false,
+    enforceTransitions: null,
+    phases: null,
+    transitions: null,
+  },
   focus: {
     requireConfirmation: true,
   },
@@ -20,6 +41,7 @@ export const DEFAULT_PROJECT_CONFIG = {
     mode: "advisory",
     protectedPaths: ["src/"],
     strictPaths: [],
+    guardShellCommands: false,
   },
   routing: {
     SPEC: "pro",
@@ -28,6 +50,7 @@ export const DEFAULT_PROJECT_CONFIG = {
     BUILD: "fast",
     VERIFY: "fast",
     REVIEW: "pro",
+    downgradeOnSoftWarn: false,
   },
   budget: {
     defaultUsd: 20.0,
@@ -46,7 +69,7 @@ export const DEFAULT_PROJECT_CONFIG = {
   },
 };
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 2;
+export const CURRENT_CONFIG_SCHEMA_VERSION = 3;
 
 export const VALID_PHASES = ["SPEC", "SCENARIOS", "TESTS", "BUILD", "VERIFY", "DONE"];
 
@@ -150,9 +173,22 @@ export function loadProjectConfig(workspaceDir) {
     ...DEFAULT_PROJECT_CONFIG,
     ...config,
     idPrefix: typeof config.idPrefix === "string" ? config.idPrefix.trim().toUpperCase() : "",
+    profile: typeof config.profile === "string" ? config.profile.trim().toLowerCase() : "standard",
     specsDir: config.specsDir || DEFAULT_PROJECT_CONFIG.specsDir,
+    archiveDir: config.archiveDir || DEFAULT_PROJECT_CONFIG.archiveDir,
     ledgerFile: config.ledgerFile || DEFAULT_PROJECT_CONFIG.ledgerFile,
     languages: Array.isArray(config.languages) ? config.languages : [],
+    customLanguages: config.customLanguages && typeof config.customLanguages === "object" ? config.customLanguages : {},
+    workspaces: config.workspaces && typeof config.workspaces === "object" ? config.workspaces : {},
+    surfaces: config.surfaces && typeof config.surfaces === "object" ? config.surfaces : {},
+    discovery: {
+      ...DEFAULT_PROJECT_CONFIG.discovery,
+      ...(config.discovery || {}),
+    },
+    lifecycle: {
+      ...DEFAULT_PROJECT_CONFIG.lifecycle,
+      ...(config.lifecycle || {}),
+    },
     focus: {
       ...DEFAULT_PROJECT_CONFIG.focus,
       ...(config.focus || {}),
@@ -208,15 +244,11 @@ export function resolveIdPrefix(projectConfig) {
   return deriveIdPrefix(projectConfig?.projectName || "SDD");
 }
 
-export function listAllSpecs(workspaceDir, projectConfig) {
-  const specsRelDir = projectConfig?.specsDir || ".sdd/project/specs";
-  const specsRoot = resolve(workspaceDir, specsRelDir);
+function scanSpecsDir(specsRoot, results, archived = false) {
   if (!existsSync(specsRoot)) {
-    return [];
+    return;
   }
-
   const entries = readdirSync(specsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-  const results = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) {
       continue;
@@ -228,20 +260,56 @@ export function listAllSpecs(workspaceDir, projectConfig) {
     }
     const state = readJsonSafe(statePath, null);
     if (state) {
-      results.push({ specDir, statePath, state });
+      results.push({ specDir, statePath, state, archived: archived || state.archived === true });
     }
   }
+}
 
-  return results.sort((a, b) =>
+export function listAllSpecs(workspaceDir, projectConfig, filters = {}) {
+  const specsRelDir = projectConfig?.specsDir || ".sdd/project/specs";
+  const archiveRelDir = projectConfig?.archiveDir || ".sdd/project/archive";
+  const specsRoot = resolve(workspaceDir, specsRelDir);
+  const archiveRoot = resolve(workspaceDir, archiveRelDir);
+  const results = [];
+
+  scanSpecsDir(specsRoot, results, false);
+  if (filters.includeArchived) {
+    scanSpecsDir(archiveRoot, results, true);
+  }
+
+  let filtered = results;
+  if (!filters.includeArchived) {
+    filtered = filtered.filter((item) => item.state?.archived !== true);
+  }
+  if (filters.domain) {
+    const d = String(filters.domain).toLowerCase();
+    filtered = filtered.filter((item) => String(item.state?.domain || "").toLowerCase() === d);
+  }
+  if (filters.phase) {
+    const p = String(filters.phase).toUpperCase();
+    filtered = filtered.filter((item) => String(item.state?.phase || "").toUpperCase() === p);
+  }
+  if (filters.tag) {
+    const t = String(filters.tag).toLowerCase();
+    filtered = filtered.filter(
+      (item) => Array.isArray(item.state?.tags) && item.state.tags.some((x) => String(x).toLowerCase() === t),
+    );
+  }
+  if (filters.workspace) {
+    const w = String(filters.workspace).toLowerCase();
+    filtered = filtered.filter((item) => String(item.state?.workspace || "").toLowerCase() === w);
+  }
+
+  return filtered.sort((a, b) =>
     String(a.state?.specId || basename(a.specDir)).localeCompare(String(b.state?.specId || basename(b.specDir))),
   );
 }
 
-export function nextSpecId(workspaceDir, projectConfig) {
-  const prefix = resolveIdPrefix(projectConfig);
+export function nextSpecId(workspaceDir, projectConfig, prefixOverride = "") {
+  const prefix = (prefixOverride && String(prefixOverride).trim().toUpperCase()) || resolveIdPrefix(projectConfig);
   const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
   let maxNum = 0;
-  for (const spec of listAllSpecs(workspaceDir, projectConfig)) {
+  for (const spec of listAllSpecs(workspaceDir, projectConfig, { includeArchived: true })) {
     const match = String(spec.state?.specId || "").match(pattern);
     if (match) {
       maxNum = Math.max(maxNum, Number(match[1]));
@@ -250,14 +318,14 @@ export function nextSpecId(workspaceDir, projectConfig) {
   return `${prefix}-${String(maxNum + 1).padStart(3, "0")}`;
 }
 
-export function resolveSpec(workspaceDir, projectConfig, ref) {
+export function resolveSpec(workspaceDir, projectConfig, ref, options = {}) {
   if (!ref || typeof ref !== "string") {
     return null;
   }
   const needle = ref.trim().toLowerCase();
   const absCandidate = resolve(workspaceDir, ref);
   return (
-    listAllSpecs(workspaceDir, projectConfig).find((spec) => {
+    listAllSpecs(workspaceDir, projectConfig, { includeArchived: Boolean(options.includeArchived) }).find((spec) => {
       if (resolve(spec.specDir) === absCandidate) {
         return true;
       }
@@ -537,196 +605,73 @@ export function inspectFeatureFiles(specDir, allowedScopes = [], specId = "") {
   return summary;
 }
 
-function collectPlaywrightSpecs(suites, parentFile, parentTags, out) {
-  if (!Array.isArray(suites)) {
-    return;
-  }
-
-  for (const suite of suites) {
-    const suiteFile = suite.file || parentFile || "";
-    const suiteTags = Array.isArray(suite.tags) ? [...parentTags, ...suite.tags] : parentTags;
-
-    if (Array.isArray(suite.specs)) {
-      for (const spec of suite.specs) {
-        const specTags = Array.from(new Set([...suiteTags, ...(Array.isArray(spec.tags) ? spec.tags : [])]));
-        out.push({
-          title: String(spec.title || ""),
-          file: String(spec.file || suiteFile || ""),
-          tags: specTags,
-          ok: spec.ok,
-          tests: Array.isArray(spec.tests) ? spec.tests : [],
-        });
-      }
-    }
-
-    if (Array.isArray(suite.suites)) {
-      collectPlaywrightSpecs(suite.suites, suiteFile, suiteTags, out);
-    }
-  }
-}
-
-export function parseCucumberJsonResults(features, specId, specDir, empty) {
-  if (!Array.isArray(features)) {
-    return empty;
-  }
-
-  const specFolderName = specDir ? basename(specDir) : "";
-  const specTag = specId ? `@spec:${specId}` : "";
-  const matching = [];
-
-  for (const feature of features) {
-    if (!feature || typeof feature !== "object") {
-      continue;
-    }
-    const uri = String(feature.uri || "");
-    const featureTags = Array.isArray(feature.tags) ? feature.tags.map((t) => String(t?.name || "")) : [];
-    const elements = Array.isArray(feature.elements) ? feature.elements : [];
-
-    for (const el of elements) {
-      if (!el || el.type === "background") {
-        continue;
-      }
-      const elTags = Array.isArray(el.tags) ? el.tags.map((t) => String(t?.name || "")) : [];
-      const combinedTags = [...featureTags, ...elTags];
-      const isMatch =
-        (specTag && combinedTags.includes(specTag)) || (specFolderName && uri.includes(specFolderName));
-      if (!isMatch) {
-        continue;
-      }
-      matching.push(el);
-    }
-  }
-
-  if (matching.length === 0) {
-    return empty;
-  }
-
-  let passedScenarios = 0;
-  let failedScenarios = 0;
-  let skippedScenarios = 0;
-  const executedTitles = [];
-
-  for (const el of matching) {
-    executedTitles.push(String(el.name || ""));
-    const steps = Array.isArray(el.steps) ? el.steps : [];
-    const statuses = steps.map((s) => String(s?.result?.status || "").toLowerCase()).filter(Boolean);
-
-    if (statuses.some((s) => s === "failed" || s === "undefined" || s === "ambiguous")) {
-      failedScenarios += 1;
-    } else if (statuses.length === 0 || statuses.every((s) => s === "skipped" || s === "pending")) {
-      skippedScenarios += 1;
-    } else {
-      passedScenarios += 1;
-    }
-  }
-
-  return {
-    hasResults: true,
-    executedScenarios: matching.length,
-    passedScenarios,
-    failedScenarios,
-    skippedScenarios,
-    executedTitles,
-  };
-}
-
-function parsePlaywrightJsonSuites(data, specId, specDir, empty) {
-  if (!data || !Array.isArray(data.suites)) {
-    return empty;
-  }
-
-  const allSpecs = [];
-  collectPlaywrightSpecs(data.suites, "", [], allSpecs);
-
-  const specFolderName = specDir ? basename(specDir) : "";
-  const specTag = specId ? `@spec:${specId}` : "";
-
-  const matching = allSpecs.filter((item) => {
-    if (specTag && (item.tags.includes(specTag) || item.title.includes(specTag))) {
-      return true;
-    }
-    if (specFolderName && item.file.includes(specFolderName)) {
-      return true;
-    }
-    return false;
-  });
-
-  if (matching.length === 0) {
-    return empty;
-  }
-
-  let passedScenarios = 0;
-  let failedScenarios = 0;
-  let skippedScenarios = 0;
-  const executedTitles = [];
-
-  for (const item of matching) {
-    executedTitles.push(item.title);
-    const statuses = [];
-    for (const testItem of item.tests) {
-      const results = Array.isArray(testItem.results) ? testItem.results : [];
-      const lastResult = results.at(-1);
-      if (lastResult?.status) {
-        statuses.push(String(lastResult.status));
-      } else if (testItem.status) {
-        statuses.push(String(testItem.status));
-      }
-    }
-
-    if (statuses.some((s) => s === "failed" || s === "timedOut" || s === "interrupted")) {
-      failedScenarios += 1;
-    } else if (statuses.length > 0 && statuses.every((s) => s === "skipped")) {
-      skippedScenarios += 1;
-    } else if (statuses.some((s) => s === "passed" || s === "expected") || item.ok === true) {
-      passedScenarios += 1;
-    } else {
-      skippedScenarios += 1;
-    }
-  }
-
-  return {
-    hasResults: true,
-    executedScenarios: matching.length,
-    passedScenarios,
-    failedScenarios,
-    skippedScenarios,
-    executedTitles,
-  };
-}
-
-export function parseTestResults(workspaceDir, projectConfig, specId, specDir) {
-  const resultsRel = projectConfig?.bdd?.resultsFile || ".sdd/.cache/last-results.json";
-  const resultsPath = resolve(workspaceDir, resultsRel);
-  const empty = {
-    hasResults: false,
-    executedScenarios: 0,
-    passedScenarios: null,
-    failedScenarios: null,
-    skippedScenarios: null,
-    executedTitles: [],
-  };
-
-  if (!existsSync(resultsPath)) {
-    return empty;
-  }
-
-  const data = readJsonSafe(resultsPath, null);
-  if (!data) {
-    return empty;
-  }
-
-  if (Array.isArray(data)) {
-    return parseCucumberJsonResults(data, specId, specDir, empty);
-  }
-
-  return parsePlaywrightJsonSuites(data, specId, specDir, empty);
-}
-
-export const parsePlaywrightResults = parseTestResults;
-
 export function resolveBudgetFilePath(workspaceDir, projectConfig) {
   return resolve(workspaceDir, projectConfig?.budgetFile || ".sdd/project/budget.json");
 }
+
+export function resolvePeriodSpendPath(workspaceDir) {
+  return join(workspaceDir, ".sdd", ".cache", "period-spend.json");
+}
+
+export function formatCurrency(amount, currency = "USD", decimals = 4) {
+  const num = Number(amount || 0).toFixed(decimals);
+  const code = String(currency || "USD").toUpperCase();
+  if (code === "USD") return `$${num}`;
+  if (code === "EUR") return `€${num}`;
+  if (code === "GBP") return `£${num}`;
+  if (code === "JPY") return `¥${Number(amount || 0).toFixed(0)}`;
+  return `${code} ${num}`;
+}
+
+function getIsoWeekKey(date) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+}
+
+export function recordPeriodSpend(workspaceDir, deltaUsd, dateInput = new Date()) {
+  const delta = Number(deltaUsd || 0);
+  if (!Number.isFinite(delta) || delta <= 0) {
+    return;
+  }
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) {
+    return;
+  }
+  const dayKey = date.toISOString().slice(0, 10);
+  const weekKey = getIsoWeekKey(date);
+  const monthKey = dayKey.slice(0, 7);
+  const periodPath = resolvePeriodSpendPath(workspaceDir);
+  const data = readJsonSafe(periodPath, { daily: {}, weekly: {}, monthly: {} });
+  if (!data.daily || typeof data.daily !== "object") data.daily = {};
+  if (!data.weekly || typeof data.weekly !== "object") data.weekly = {};
+  if (!data.monthly || typeof data.monthly !== "object") data.monthly = {};
+  data.daily[dayKey] = roundUsd(Number(data.daily[dayKey] || 0) + delta);
+  data.weekly[weekKey] = roundUsd(Number(data.weekly[weekKey] || 0) + delta);
+  data.monthly[monthKey] = roundUsd(Number(data.monthly[monthKey] || 0) + delta);
+  writeJsonSafe(periodPath, data);
+}
+
+export function computePeriodSpend(workspaceDir, dateInput = new Date()) {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  const dayKey = date.toISOString().slice(0, 10);
+  const weekKey = getIsoWeekKey(date);
+  const monthKey = dayKey.slice(0, 7);
+  const data = readJsonSafe(resolvePeriodSpendPath(workspaceDir), { daily: {}, weekly: {}, monthly: {} });
+  return {
+    dayKey,
+    weekKey,
+    monthKey,
+    dailyUsd: Number(data?.daily?.[dayKey] || 0),
+    weeklyUsd: Number(data?.weekly?.[weekKey] || 0),
+    monthlyUsd: Number(data?.monthly?.[monthKey] || 0),
+  };
+}
+
+export const parsePlaywrightResults = parseTestResults;
 
 export function loadBudgetConfig(workspaceDir, projectConfig) {
   const fallbackDefaultUsd = Number(projectConfig?.budget?.defaultUsd ?? 20.0);
@@ -736,6 +681,9 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
     defaults: {
       budgetUsd: fallbackDefaultUsd,
       taskSoftWarnUsd: 5.0,
+      taskHardCapUsd: null,
+      phaseCaps: {},
+      enforcePhaseCaps: false,
       softWarnPct: Number(projectConfig?.budget?.softWarnPct ?? 75),
       hardStopPct: Number(projectConfig?.budget?.hardStopPct ?? 100),
       hardCapBypass: false,
@@ -744,6 +692,19 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
       maxTotalUsd: 500.0,
       softWarnPct: 75,
       hardStopPct: 100,
+      enforce: false,
+    },
+    periods: {
+      dailyUsd: null,
+      weeklyUsd: null,
+      monthlyUsd: null,
+      enforce: false,
+    },
+    limits: {
+      maxTokensPerSpec: null,
+      maxInvocationsPerSpec: null,
+      maxFailedToolCalls: null,
+      maxWallClockMinutes: null,
       enforce: false,
     },
     adhoc: {
@@ -765,10 +726,18 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
 
   const rawDefaults = raw.defaults && typeof raw.defaults === "object" ? raw.defaults : {};
   const rawGlobal = raw.global && typeof raw.global === "object" ? raw.global : {};
+  const rawPeriods = raw.periods && typeof raw.periods === "object" ? raw.periods : {};
+  const rawLimits = raw.limits && typeof raw.limits === "object" ? raw.limits : {};
   const rawAdhoc = raw.adhoc && typeof raw.adhoc === "object" ? raw.adhoc : {};
   const rawSpecs = raw.specs && typeof raw.specs === "object" ? raw.specs : {};
   const rawStories = raw.stories && typeof raw.stories === "object" ? raw.stories : {};
   const defaultUsd = Number(rawDefaults.budgetUsd ?? rawDefaults.storyBudgetUsd ?? fallback.defaults.budgetUsd);
+
+  const numOrNull = (v) => {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
 
   return {
     schemaVersion: Number(raw.schemaVersion ?? 2),
@@ -776,6 +745,9 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
     defaults: {
       budgetUsd: defaultUsd,
       taskSoftWarnUsd: Number(rawDefaults.taskSoftWarnUsd ?? fallback.defaults.taskSoftWarnUsd),
+      taskHardCapUsd: numOrNull(rawDefaults.taskHardCapUsd),
+      phaseCaps: rawDefaults.phaseCaps && typeof rawDefaults.phaseCaps === "object" ? { ...rawDefaults.phaseCaps } : {},
+      enforcePhaseCaps: Boolean(rawDefaults.enforcePhaseCaps ?? false),
       softWarnPct: Number(rawDefaults.softWarnPct ?? fallback.defaults.softWarnPct),
       hardStopPct: Number(rawDefaults.hardStopPct ?? fallback.defaults.hardStopPct),
       hardCapBypass: Boolean(rawDefaults.hardCapBypass ?? fallback.defaults.hardCapBypass),
@@ -785,6 +757,19 @@ export function loadBudgetConfig(workspaceDir, projectConfig) {
       softWarnPct: Number(rawGlobal.softWarnPct ?? fallback.global.softWarnPct),
       hardStopPct: Number(rawGlobal.hardStopPct ?? fallback.global.hardStopPct),
       enforce: Boolean(rawGlobal.enforce ?? fallback.global.enforce),
+    },
+    periods: {
+      dailyUsd: numOrNull(rawPeriods.dailyUsd),
+      weeklyUsd: numOrNull(rawPeriods.weeklyUsd),
+      monthlyUsd: numOrNull(rawPeriods.monthlyUsd),
+      enforce: Boolean(rawPeriods.enforce ?? false),
+    },
+    limits: {
+      maxTokensPerSpec: numOrNull(rawLimits.maxTokensPerSpec),
+      maxInvocationsPerSpec: numOrNull(rawLimits.maxInvocationsPerSpec),
+      maxFailedToolCalls: numOrNull(rawLimits.maxFailedToolCalls),
+      maxWallClockMinutes: numOrNull(rawLimits.maxWallClockMinutes),
+      enforce: Boolean(rawLimits.enforce ?? false),
     },
     adhoc: {
       trackSpend: rawAdhoc.trackSpend !== false,
@@ -816,8 +801,10 @@ export function resolveSpecBudget(workspaceDir, projectConfig, specId, state = n
     entry.hardCapBypass ?? state?.budgetHardCapBypass ?? defaults.hardCapBypass ?? false,
   );
   const taskSoftWarnUsd = Number(entry.taskSoftWarnUsd ?? defaults.taskSoftWarnUsd ?? 5.0);
+  const taskHardCapUsd = entry.taskHardCapUsd ?? defaults.taskHardCapUsd ?? null;
+  const phaseCaps = { ...(defaults.phaseCaps || {}), ...(entry.phaseCaps || {}) };
 
-  return { budgetUsd, softWarnPct, hardStopPct, hardCapBypass, taskSoftWarnUsd };
+  return { budgetUsd, softWarnPct, hardStopPct, hardCapBypass, taskSoftWarnUsd, taskHardCapUsd, phaseCaps };
 }
 
 export function resolveAdhocBudget(workspaceDir, projectConfig) {
@@ -982,11 +969,21 @@ export function resolveModelRate(modelName, pricing) {
   };
 }
 
-export function calculateTokenCost(inputTokens, cacheReadTokens, outputTokens, rate) {
+export function calculateTokenCost(inputTokens, cacheReadTokens, outputTokens, rate, extra = {}) {
   const uncachedCost = (Number(inputTokens || 0) / 1_000_000) * Number(rate?.inputPer1M || 0);
   const cachedCost = (Number(cacheReadTokens || 0) / 1_000_000) * Number(rate?.cacheReadPer1M || 0);
+  const cacheWriteRate = Number(rate?.cacheWritePer1M ?? rate?.inputPer1M ?? 0);
+  const cacheWriteCost = (Number(extra?.cacheWriteTokens || 0) / 1_000_000) * cacheWriteRate;
   const outputCost = (Number(outputTokens || 0) / 1_000_000) * Number(rate?.outputPer1M || 0);
-  return roundUsd(uncachedCost + cachedCost + outputCost);
+  const reasoningRate = Number(rate?.reasoningPer1M ?? rate?.outputPer1M ?? 0);
+  const reasoningCost = (Number(extra?.reasoningTokens || 0) / 1_000_000) * reasoningRate;
+  let total = uncachedCost + cachedCost + cacheWriteCost + outputCost + reasoningCost;
+  const threshold = Number(rate?.longContextThreshold || 0);
+  const totalContext = Number(inputTokens || 0) + Number(cacheReadTokens || 0);
+  if (threshold > 0 && totalContext > threshold) {
+    total *= Number(rate?.longContextMultiplier || 1);
+  }
+  return roundUsd(total);
 }
 
 export function roundUsd(value) {
@@ -1043,6 +1040,8 @@ export function renderExpenseMarkdown(report) {
   const scenarios = report.scenarioMetrics || {};
   const subagents = Array.isArray(report.subagents) ? report.subagents : [];
   const hints = Array.isArray(report.efficiencyHints) ? report.efficiencyHints : [];
+  const currency = report.currency || "USD";
+  const fmt = (v, d = 4) => formatCurrency(v, currency, d);
 
   const totalSpend = Number(totals.costUsd || 0);
   const budgetLimit = Number(budget.limitUsd || 0);
@@ -1052,11 +1051,11 @@ export function renderExpenseMarkdown(report) {
 
   const costPerScenario =
     scenarios.costPerScenarioUsd !== null && scenarios.costPerScenarioUsd !== undefined
-      ? `$${Number(scenarios.costPerScenarioUsd).toFixed(4)}`
+      ? fmt(scenarios.costPerScenarioUsd)
       : "N/A";
   const costPerPassing =
     scenarios.costPerPassingScenarioUsd !== null && scenarios.costPerPassingScenarioUsd !== undefined
-      ? `$${Number(scenarios.costPerPassingScenarioUsd).toFixed(4)}`
+      ? fmt(scenarios.costPerPassingScenarioUsd)
       : "N/A";
 
   const scenarioStatusText =
@@ -1069,10 +1068,10 @@ export function renderExpenseMarkdown(report) {
     "",
     `- **Generated**: ${report.generatedAt}`,
     `- **Status**: \`${report.status || "ACTIVE"}\``,
-    `- **Budget**: $${totalSpend.toFixed(4)} / $${budgetLimit.toFixed(2)} (${Number(budget.utilizationPct || 0).toFixed(1)}% — \`${budget.status || "within_budget"}\`)`,
+    `- **Budget**: ${fmt(totalSpend)} / ${fmt(budgetLimit, 2)} (${Number(budget.utilizationPct || 0).toFixed(1)}% — \`${budget.status || "within_budget"}\`)`,
     `- **Cache Hit Rate**: ${Number(totals.cacheHitRatePct || 0).toFixed(1)}%`,
-    `- **Rework / Retry Overhead**: $${reworkCost.toFixed(4)} (${reworkPct.toFixed(1)}% across ${totals.reworkInvocations ?? 0} retry invocations)`,
-    `- **Subagent Rollup**: $${subagentCost.toFixed(4)} across ${subagents.length} subagent conversation(s)`,
+    `- **Rework / Retry Overhead**: ${fmt(reworkCost)} (${reworkPct.toFixed(1)}% across ${totals.reworkInvocations ?? 0} retry invocations)`,
+    `- **Subagent Rollup**: ${fmt(subagentCost)} across ${subagents.length} subagent conversation(s)`,
     `- **Scenarios**: ${scenarioStatusText} — Cost/Scenario: ${costPerScenario}, Cost/Passing: ${costPerPassing}`,
     "",
     "## Totals",
@@ -1084,11 +1083,17 @@ export function renderExpenseMarkdown(report) {
     `| Failed Tool Calls | ${totals.failedToolCalls ?? 0} |`,
     `| Uncached Input Tokens | ${Number(totals.inputTokens || 0).toLocaleString("en-US")} |`,
     `| Cache Read Tokens | ${Number(totals.cacheReadTokens || 0).toLocaleString("en-US")} |`,
+    ...(Number(totals.cacheWriteTokens || 0) > 0
+      ? [`| Cache Write Tokens | ${Number(totals.cacheWriteTokens).toLocaleString("en-US")} |`]
+      : []),
     `| Output Tokens | ${Number(totals.outputTokens || 0).toLocaleString("en-US")} |`,
+    ...(Number(totals.reasoningTokens || 0) > 0
+      ? [`| Reasoning Tokens | ${Number(totals.reasoningTokens).toLocaleString("en-US")} |`]
+      : []),
     `| Wall-Clock Duration (s) | ${Math.round(Number(totals.wallClockSeconds || 0))} |`,
-    `| Rework Cost (USD) | $${reworkCost.toFixed(4)} |`,
-    `| Subagent Cost (USD) | $${subagentCost.toFixed(4)} |`,
-    `| Total Cost (USD) | $${totalSpend.toFixed(4)} |`,
+    `| Rework Cost (${currency}) | ${fmt(reworkCost)} |`,
+    `| Subagent Cost (${currency}) | ${fmt(subagentCost)} |`,
+    `| Total Cost (${currency}) | ${fmt(totalSpend)} |`,
     "",
     "## Breakdown by SDD Phase",
     "",
@@ -1450,129 +1455,7 @@ export function routeMatchesPath(routePattern, concretePath) {
 }
 
 export function discoverProjectRoutes(workspaceDir, projectConfig, options = {}) {
-  const ignorePatterns = Array.isArray(projectConfig?.coverage?.ignore) ? projectConfig.coverage.ignore : [];
-  const includeDev = Boolean(options.includeDev);
-  const routes = [];
-  const seen = new Set();
-
-  const isIgnored = (routePath) =>
-    ignorePatterns.some((pattern) => pattern === routePath || routeMatchesPath(pattern, routePath));
-
-  const nextAppCandidates = [join(workspaceDir, "src", "app"), join(workspaceDir, "app")];
-  const nextAppDir = nextAppCandidates.find((dirPath) => existsSync(dirPath));
-
-  if (nextAppDir) {
-    const walkNext = (dirPath) => {
-      const entries = readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-      for (const entry of entries) {
-        const fullPath = join(dirPath, entry.name);
-        if (entry.isDirectory()) {
-          if (!includeDev && entry.name === "(dev)") {
-            continue;
-          }
-          walkNext(fullPath);
-          continue;
-        }
-        if (!entry.isFile()) {
-          continue;
-        }
-        const isRoute = /^route\.(ts|tsx|js|jsx|mjs)$/.test(entry.name);
-        const isPage = /^page\.(ts|tsx|js|jsx|mjs)$/.test(entry.name);
-        if (!(isRoute || isPage)) {
-          continue;
-        }
-
-        const relDir = relative(nextAppDir, dirPath).replaceAll("\\", "/");
-        const rawSegments = relDir && relDir !== "." ? relDir.split("/") : [];
-        const cleanSegments = rawSegments.filter(
-          (seg) => seg.length > 0 && !/^\([^)]+\)$/.test(seg) && !seg.startsWith("@"),
-        );
-        const routePath = cleanSegments.length > 0 ? `/${cleanSegments.join("/")}` : "/";
-        const kind = isRoute ? "api" : "page";
-        const key = `${kind}:${routePath}`;
-        if (isIgnored(routePath) || seen.has(key)) {
-          continue;
-        }
-        seen.add(key);
-        routes.push({
-          route: routePath,
-          kind,
-          file: relative(workspaceDir, fullPath).replaceAll("\\", "/"),
-        });
-      }
-    };
-    walkNext(nextAppDir);
-    return routes.sort((a, b) => a.route.localeCompare(b.route) || a.kind.localeCompare(b.kind));
-  }
-
-  const rootCandidates = Array.isArray(projectConfig?.coverage?.roots)
-    ? projectConfig.coverage.roots
-    : Array.isArray(projectConfig?.guard?.protectedPaths) && projectConfig.guard.protectedPaths.length > 0
-      ? projectConfig.guard.protectedPaths
-      : ["src", "cmd", "internal", "pkg", "app"];
-
-  const routeRegexes = [
-    /(?:app|router|server|api|r|e)\.(?:get|post|put|patch|delete|all|GET|POST|PUT|PATCH|DELETE|HandleFunc|Handle)\(\s*["'](\/[^"']*)["']/g,
-    /\.(?:HandleFunc|Handle)\(\s*["'](?:\w+\s+)?(\/[^"']*)["']/g,
-    /@[A-Za-z0-9_]+\.(?:get|post|put|patch|delete|route)\(\s*["'](\/[^"']*)["']/g,
-  ];
-
-  const allowedExts = resolveLanguageExtensions(projectConfig?.languages);
-
-  const walkGeneric = (dirPath) => {
-    const entries = readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".sdd") {
-        continue;
-      }
-      const fullPath = join(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        walkGeneric(fullPath);
-        continue;
-      }
-      if (!entry.isFile()) {
-        continue;
-      }
-      const ext = extname(entry.name).toLowerCase();
-      if (allowedExts) {
-        if (!allowedExts.has(ext)) {
-          continue;
-        }
-      } else if (!/\.(ts|tsx|js|jsx|mjs|go|py|rs|java|cs|rb)$/.test(entry.name)) {
-        continue;
-      }
-      if (/(?:\.test\.|\.spec\.|_test\.go$|_test\.py$|^test_.*\.py$|_test\.rs$)/.test(entry.name)) {
-        continue;
-      }
-      const content = readFileSync(fullPath, "utf8");
-      for (const re of routeRegexes) {
-        re.lastIndex = 0;
-        let match = re.exec(content);
-        while (match !== null) {
-          const routePath = normalizeRoutePath(match[1]);
-          const key = `api:${routePath}`;
-          if (!isIgnored(routePath) && !seen.has(key)) {
-            seen.add(key);
-            routes.push({
-              route: routePath,
-              kind: "api",
-              file: relative(workspaceDir, fullPath).replaceAll("\\", "/"),
-            });
-          }
-          match = re.exec(content);
-        }
-      }
-    }
-  };
-
-  for (const relRoot of rootCandidates) {
-    const absRoot = resolve(workspaceDir, relRoot);
-    if (existsSync(absRoot)) {
-      walkGeneric(absRoot);
-    }
-  }
-
-  return routes.sort((a, b) => a.route.localeCompare(b.route));
+  return runDiscoveryScanners(workspaceDir, projectConfig, options);
 }
 
 export function scanSurfaceCoverage(workspaceDir, projectConfig, options = {}) {
@@ -1643,11 +1526,23 @@ export function scanSurfaceCoverage(workspaceDir, projectConfig, options = {}) {
 
   const apiRoutes = detailedRoutes.filter((r) => r.kind === "api");
   const pageRoutes = detailedRoutes.filter((r) => r.kind === "page");
+  const byKind = {};
+  for (const r of detailedRoutes) {
+    if (!byKind[r.kind]) {
+      byKind[r.kind] = [];
+    }
+    byKind[r.kind].push(r);
+  }
+  const byKindSummary = {};
+  for (const [k, list] of Object.entries(byKind)) {
+    byKindSummary[k] = summarize(list);
+  }
 
   return {
     ...summarize(detailedRoutes),
     api: summarize(apiRoutes),
     pages: summarize(pageRoutes),
+    byKind: byKindSummary,
     routes: detailedRoutes,
     uncoveredRoutes: detailedRoutes.filter((r) => !r.covered),
   };
@@ -1690,9 +1585,7 @@ export function buildVerificationSnapshot(workspaceDir, projectConfig, { specDir
   const report = readJsonSafe(join(specDir, "expense-report.json"), null);
   const git = getGitMetadata(workspaceDir);
 
-  const configuredCommands = Array.isArray(projectConfig?.conventions?.verifyCommands)
-    ? projectConfig.conventions.verifyCommands
-    : [];
+  const configuredCommands = getEffectiveVerifyCommands(projectConfig, state);
   const runChecks = Boolean(options.runChecks);
   const verifyCommands = [];
 
@@ -1871,6 +1764,12 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
 
   const adhocReport = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
   const adhocSpend = Number(adhocReport?.totals?.costUsd ?? 0);
+  const currency = loadBudgetConfig(workspaceDir, projectConfig).currency || "USD";
+  const fmt = (v, d = 4) => formatCurrency(v, currency, d);
+
+  const extraKinds = Object.entries(coverage.byKind || {})
+    .filter(([k]) => k !== "api" && k !== "page")
+    .map(([k, s]) => `| ${k.toUpperCase()} Coverage | ${s.covered}/${s.total} (${s.coveragePct.toFixed(1)}%) |`);
 
   const lines = [
     `# SDD Dashboard — ${projectName}`,
@@ -1888,9 +1787,10 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     `| Surface Coverage (All Routes) | ${coverage.covered}/${coverage.total} (${coverage.coveragePct.toFixed(1)}%) |`,
     `| API Route Coverage | ${coverage.api.covered}/${coverage.api.total} (${coverage.api.coveragePct.toFixed(1)}%) |`,
     `| UI Page Coverage | ${coverage.pages.covered}/${coverage.pages.total} (${coverage.pages.coveragePct.toFixed(1)}%) |`,
-    `| Tracked Agent Spend (${reportedSpecs} specs) | $${totalSpend.toFixed(4)} (avg $${avgSpend.toFixed(4)}/spec) |`,
-    `| Ad-hoc (Free-Form) Spend | $${adhocSpend.toFixed(4)} |`,
-    `| Rework Overhead / Avg Cache Hit | $${totalRework.toFixed(4)} / ${avgCacheHit.toFixed(1)}% |`,
+    ...extraKinds,
+    `| Tracked Agent Spend (${reportedSpecs} specs) | ${fmt(totalSpend)} (avg ${fmt(avgSpend)}/spec) |`,
+    `| Ad-hoc (Free-Form) Spend | ${fmt(adhocSpend)} |`,
+    `| Rework Overhead / Avg Cache Hit | ${fmt(totalRework)} / ${avgCacheHit.toFixed(1)}% |`,
     "",
     "## Spec Status & Efficiency",
     "",
@@ -1900,18 +1800,22 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
 
   for (const row of rows) {
     const phaseCell = row.active ? `\`${row.phase}\` (active)` : `\`${row.phase}\``;
-    const spendCell = row.spent !== null ? `$${row.spent.toFixed(4)} / $${row.limit.toFixed(2)}` : "—";
-    const reworkCell = row.rework !== null ? `$${row.rework.toFixed(4)}` : "—";
+    const spendCell = row.spent !== null ? `${fmt(row.spent)} / ${fmt(row.limit, 2)}` : "—";
+    const reworkCell = row.rework !== null ? fmt(row.rework) : "—";
     lines.push(
       `| \`${row.specId}\` (${row.featureSlug}) | ${phaseCell} | ${row.approved ? "Yes" : "No"} | ${row.drifted ? "DRIFT" : "Clean"} | ${row.scenarioText} | ${row.negativeTags} | \`${row.verdict}\` | ${spendCell} | ${reworkCell} |`,
     );
   }
 
+  const extraKindSummary = Object.entries(coverage.byKind || {})
+    .filter(([k]) => k !== "api" && k !== "page")
+    .map(([k, s]) => `, ${s.total} ${k}`);
+
   lines.push(
     "",
     "## Surface Coverage",
     "",
-    `- **Discovered Routes**: ${coverage.total} (${coverage.api.total} API, ${coverage.pages.total} UI pages)`,
+    `- **Discovered Routes**: ${coverage.total} (${coverage.api.total} API, ${coverage.pages.total} UI pages${extraKindSummary.join("")})`,
     `- **Covered by Specs**: ${coverage.covered} (${coverage.coveragePct.toFixed(1)}%)`,
   );
 
@@ -2132,14 +2036,49 @@ export function buildContextMap(workspaceDir, projectConfig) {
     };
   });
 
-  const dbSchemas = listFilesShallow(join(workspaceDir, "src", "db", "schemas")).filter(
-    (name) => !name.endsWith("/"),
+  const collectInventory = (primaryRel, extraRels, filesOnly = true) => {
+    const seen = new Set();
+    const out = [];
+    const primaryAbs = join(workspaceDir, primaryRel);
+    for (const item of listFilesShallow(primaryAbs)) {
+      if (filesOnly && item.endsWith("/")) continue;
+      seen.add(item);
+      out.push(item);
+    }
+    for (const rel of extraRels) {
+      const abs = join(workspaceDir, rel);
+      for (const item of listFilesShallow(abs)) {
+        if (filesOnly && item.endsWith("/")) continue;
+        const label = `${rel}/${item}`;
+        if (!seen.has(item) && !seen.has(label)) {
+          seen.add(label);
+          out.push(label);
+        }
+      }
+    }
+    return out;
+  };
+
+  const dbSchemas = collectInventory(
+    "src/db/schemas",
+    ["src/db/schema", "db/schema", "drizzle", "migrations", "app/models", "internal/models"],
+    true,
   );
-  const services = listFilesShallow(join(workspaceDir, "src", "services")).filter((name) => !name.endsWith("/"));
-  const repositories = listFilesShallow(join(workspaceDir, "src", "repositories")).filter(
-    (name) => !name.endsWith("/"),
+  const services = collectInventory(
+    "src/services",
+    ["services", "app/services", "internal/services", "pkg/services"],
+    true,
   );
-  const integrations = listFilesShallow(join(workspaceDir, "src", "integrations"));
+  const repositories = collectInventory(
+    "src/repositories",
+    ["repositories", "app/repositories", "internal/repositories"],
+    true,
+  );
+  const integrations = collectInventory(
+    "src/integrations",
+    ["integrations", "internal/integrations"],
+    false,
+  );
 
   return {
     generatedAt: new Date().toISOString(),
@@ -2196,6 +2135,20 @@ export function renderContextMapMarkdown(contextMap) {
     for (const r of pageRoutes) {
       const owners = r.coveredBy.length > 0 ? r.coveredBy.map((id) => `\`${id}\``).join(", ") : "**UNCOVERED**";
       lines.push(`| \`${r.route}\` | ${owners} | \`${r.file}\` |`);
+    }
+  }
+
+  const otherKinds = Array.from(
+    new Set(coverage.routes.map((r) => r.kind).filter((k) => k !== "api" && k !== "page")),
+  ).sort();
+  for (const kind of otherKinds) {
+    const kindRoutes = coverage.routes.filter((r) => r.kind === kind);
+    if (kindRoutes.length > 0) {
+      lines.push("", `## ${kind.toUpperCase()} Surfaces -> Owning Spec`, "", "| Surface | Spec(s) | Source File |", "| :--- | :--- | :--- |");
+      for (const r of kindRoutes) {
+        const owners = r.coveredBy.length > 0 ? r.coveredBy.map((id) => `\`${id}\``).join(", ") : "**UNCOVERED**";
+        lines.push(`| \`${r.route}\` | ${owners} | \`${r.file}\` |`);
+      }
     }
   }
 

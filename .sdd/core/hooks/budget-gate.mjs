@@ -2,7 +2,10 @@ import { existsSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import {
+  computePeriodSpend,
+  formatCurrency,
   listAllSpecs,
+  loadBudgetConfig,
   loadProjectConfig,
   readJsonSafe,
   readStdinJson,
@@ -96,6 +99,9 @@ function main() {
   const focus = resolveConversationFocus(workspaceDir, projectConfig, { conversationId, artifactDir });
   const budgetFileRel = projectConfig.budgetFile || ".sdd/project/budget.json";
   const allSpecs = listAllSpecs(workspaceDir, projectConfig);
+  const fullBudgetCfg = loadBudgetConfig(workspaceDir, projectConfig);
+  const currency = fullBudgetCfg.currency || "USD";
+  const fmt = (v, d = 4) => formatCurrency(v, currency, d);
 
   if (focus.mode === "unbound") {
     const requireConfirmation = projectConfig.focus?.requireConfirmation !== false;
@@ -119,7 +125,7 @@ function main() {
           terminationBehavior = "terminate";
           injectSteps.push({
             errorMessage: {
-              userMessage: `SDD Kit ad-hoc spend cap reached ($${adhocSpent.toFixed(4)} / $${adhocBudget.warnAtUsd.toFixed(2)}). Increase adhoc.warnAtUsd or set adhoc.enforce: false in ${budgetFileRel}.`,
+              userMessage: `SDD Kit ad-hoc spend cap reached (${fmt(adhocSpent)} / ${fmt(adhocBudget.warnAtUsd, 2)}). Increase adhoc.warnAtUsd or set adhoc.enforce: false in ${budgetFileRel}.`,
             },
           });
         } else {
@@ -128,7 +134,7 @@ function main() {
             convState[adhocWarnKey] = new Date().toISOString();
             injectSteps.push({
               systemMessage: {
-                systemMessage: `SDD Kit Ad-hoc Spend Notice: $${adhocSpent.toFixed(4)} spent in Free-Form sessions (notice threshold: $${adhocBudget.warnAtUsd.toFixed(2)}). No spec budget is affected.`,
+                systemMessage: `SDD Kit Ad-hoc Spend Notice: ${fmt(adhocSpent)} spent in Free-Form sessions (notice threshold: ${fmt(adhocBudget.warnAtUsd, 2)}). No spec budget is affected.`,
               },
             });
           }
@@ -138,12 +144,8 @@ function main() {
   } else if (focus.spec) {
     const { specDir, state } = focus.spec;
     const report = readJsonSafe(join(specDir, "expense-report.json"), null);
-    const { budgetUsd, softWarnPct, hardStopPct, hardCapBypass, taskSoftWarnUsd } = resolveSpecBudget(
-      workspaceDir,
-      projectConfig,
-      state.specId,
-      state,
-    );
+    const { budgetUsd, softWarnPct, hardStopPct, hardCapBypass, taskSoftWarnUsd, taskHardCapUsd, phaseCaps } =
+      resolveSpecBudget(workspaceDir, projectConfig, state.specId, state);
     const spentUsd = Number(report?.totals?.costUsd ?? 0);
     const utilizationPct = budgetUsd > 0 ? (spentUsd / budgetUsd) * 100 : 0;
     const specsRelDir = projectConfig.specsDir || ".sdd/project/specs";
@@ -152,35 +154,149 @@ function main() {
       terminationBehavior = "terminate";
       injectSteps.push({
         errorMessage: {
-          userMessage: `SDD Kit budget cap reached for ${state.specId} ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Increase specs.${state.specId}.budgetUsd (or run \`sdd budget set ${state.specId} <usd>\`) in ${budgetFileRel} or update ${specsRelDir}/${basename(specDir)}/state.json to continue.`,
+          userMessage: `SDD Kit budget cap reached for ${state.specId} (${fmt(spentUsd)} / ${fmt(budgetUsd, 2)}). Increase specs.${state.specId}.budgetUsd (or run \`sdd budget set ${state.specId} <usd>\`) in ${budgetFileRel} or update ${specsRelDir}/${basename(specDir)}/state.json to continue.`,
         },
       });
     } else if (utilizationPct >= softWarnPct) {
       const warnKey = `budget_warn:${state.specId}:${softWarnPct}`;
       if (!convState[warnKey]) {
         convState[warnKey] = new Date().toISOString();
+        const downgradeHint = projectConfig.routing?.downgradeOnSoftWarn
+          ? ` Auto-downgrade advised: switch to routing fast tier (${projectConfig.routing?.BUILD || "fast"}).`
+          : "";
         injectSteps.push({
           systemMessage: {
-            systemMessage: `SDD Kit Budget Warning (${state.specId}): ${utilizationPct.toFixed(1)}% of budget used ($${spentUsd.toFixed(4)} / $${budgetUsd.toFixed(2)}). Consider tightening scope or switching to a lighter model before the ${hardStopPct}% hard cap.`,
+            systemMessage: `SDD Kit Budget Warning (${state.specId}): ${utilizationPct.toFixed(1)}% of budget used (${fmt(spentUsd)} / ${fmt(budgetUsd, 2)}). Consider tightening scope or switching to a lighter model before the ${hardStopPct}% hard cap.${downgradeHint}`,
           },
         });
       }
     }
 
-    if (terminationBehavior !== "terminate" && taskSoftWarnUsd > 0 && Array.isArray(report?.byTask)) {
+    if (terminationBehavior !== "terminate" && Array.isArray(report?.byTask)) {
       const activeTaskId = String(focus.taskId || state.activeTask || "").trim();
       if (activeTaskId) {
         const taskRow = report.byTask.find(
           (row) => String(row?.taskId || "").toUpperCase() === activeTaskId.toUpperCase(),
         );
         const taskSpent = Number(taskRow?.costUsd || 0);
-        if (taskSpent >= taskSoftWarnUsd) {
+        if (taskHardCapUsd && taskSpent >= taskHardCapUsd && !hardCapBypass) {
+          terminationBehavior = "terminate";
+          injectSteps.push({
+            errorMessage: {
+              userMessage: `SDD Kit task hard cap reached (${state.specId} / ${activeTaskId}): ${fmt(taskSpent)} / ${fmt(taskHardCapUsd, 2)}.`,
+            },
+          });
+        } else if (taskSoftWarnUsd > 0 && taskSpent >= taskSoftWarnUsd) {
           const taskWarnKey = `task_warn:${state.specId}:${activeTaskId.toUpperCase()}:${taskSoftWarnUsd}`;
           if (!convState[taskWarnKey]) {
             convState[taskWarnKey] = new Date().toISOString();
             injectSteps.push({
               systemMessage: {
-                systemMessage: `SDD Kit Task Spend Notice (${state.specId} / ${activeTaskId}): $${taskSpent.toFixed(4)} spent on task ${activeTaskId} (soft threshold: $${taskSoftWarnUsd.toFixed(2)}).`,
+                systemMessage: `SDD Kit Task Spend Notice (${state.specId} / ${activeTaskId}): ${fmt(taskSpent)} spent on task ${activeTaskId} (soft threshold: ${fmt(taskSoftWarnUsd, 2)}).`,
+              },
+            });
+          }
+        }
+      }
+    }
+
+    // Per-phase cap check
+    if (terminationBehavior !== "terminate" && phaseCaps && typeof phaseCaps === "object" && Array.isArray(report?.byPhase)) {
+      const curPhase = String(state.phase || "").toUpperCase();
+      const cap = Number(phaseCaps[curPhase] || 0);
+      if (cap > 0) {
+        const phaseRow = report.byPhase.find((row) => String(row?.phase || "").toUpperCase() === curPhase);
+        const phaseSpent = Number(phaseRow?.costUsd || 0);
+        if (phaseSpent >= cap) {
+          if (!hardCapBypass && fullBudgetCfg.defaults?.enforcePhaseCaps) {
+            terminationBehavior = "terminate";
+            injectSteps.push({
+              errorMessage: {
+                userMessage: `SDD Kit phase cap reached (${state.specId} / ${curPhase}): ${fmt(phaseSpent)} / ${fmt(cap, 2)}.`,
+              },
+            });
+          } else {
+            const pKey = `phase_warn:${state.specId}:${curPhase}:${cap}`;
+            if (!convState[pKey]) {
+              convState[pKey] = new Date().toISOString();
+              injectSteps.push({
+                systemMessage: {
+                  systemMessage: `SDD Kit Phase Spend Notice (${state.specId} / ${curPhase}): ${fmt(phaseSpent)} spent (cap: ${fmt(cap, 2)}).`,
+                },
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Non-monetary circuit breakers (tokens, invocations, failed tool calls, wall clock)
+    if (terminationBehavior !== "terminate" && report) {
+      const limits = fullBudgetCfg.limits;
+      const totalTokens =
+        Number(report.totals?.inputTokens || 0) +
+        Number(report.totals?.cacheReadTokens || 0) +
+        Number(report.totals?.cacheWriteTokens || 0) +
+        Number(report.totals?.outputTokens || 0) +
+        Number(report.totals?.reasoningTokens || 0);
+      const checks = [
+        { key: "maxTokensPerSpec", val: totalTokens, cap: limits.maxTokensPerSpec, label: "tokens" },
+        { key: "maxInvocationsPerSpec", val: Number(report.totals?.modelInvocations || 0), cap: limits.maxInvocationsPerSpec, label: "model invocations" },
+        { key: "maxFailedToolCalls", val: Number(report.totals?.failedToolCalls || 0), cap: limits.maxFailedToolCalls, label: "failed tool calls" },
+        { key: "maxWallClockMinutes", val: Number(report.totals?.wallClockSeconds || 0) / 60, cap: limits.maxWallClockMinutes, label: "minutes" },
+      ];
+      for (const c of checks) {
+        if (c.cap && c.val >= c.cap) {
+          if (limits.enforce && !hardCapBypass) {
+            terminationBehavior = "terminate";
+            injectSteps.push({
+              errorMessage: {
+                userMessage: `SDD Kit circuit breaker tripped (${state.specId}): ${c.val} ${c.label} reached limit ${c.cap} (${c.key}).`,
+              },
+            });
+            break;
+          }
+          const lKey = `limit_warn:${state.specId}:${c.key}:${c.cap}`;
+          if (!convState[lKey]) {
+            convState[lKey] = new Date().toISOString();
+            injectSteps.push({
+              systemMessage: {
+                systemMessage: `SDD Kit Circuit Breaker Notice (${state.specId}): ${c.val} ${c.label} reached ${c.cap} (${c.key}).`,
+              },
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Rolling period budgets (daily / weekly / monthly)
+  if (terminationBehavior !== "terminate" && fullBudgetCfg.periods) {
+    const pCfg = fullBudgetCfg.periods;
+    if (pCfg.dailyUsd || pCfg.weeklyUsd || pCfg.monthlyUsd) {
+      const pSpend = computePeriodSpend(workspaceDir);
+      const pChecks = [
+        { key: "daily", spent: pSpend.dailyUsd, cap: pCfg.dailyUsd, bucket: pSpend.dayKey },
+        { key: "weekly", spent: pSpend.weeklyUsd, cap: pCfg.weeklyUsd, bucket: pSpend.weekKey },
+        { key: "monthly", spent: pSpend.monthlyUsd, cap: pCfg.monthlyUsd, bucket: pSpend.monthKey },
+      ];
+      for (const pc of pChecks) {
+        if (pc.cap && pc.spent >= pc.cap) {
+          if (pCfg.enforce) {
+            terminationBehavior = "terminate";
+            injectSteps.push({
+              errorMessage: {
+                userMessage: `SDD Kit ${pc.key} period budget reached (${pc.bucket}): ${fmt(pc.spent)} / ${fmt(pc.cap, 2)}.`,
+              },
+            });
+            break;
+          }
+          const pwKey = `period_warn:${pc.key}:${pc.bucket}:${pc.cap}`;
+          if (!convState[pwKey]) {
+            convState[pwKey] = new Date().toISOString();
+            injectSteps.push({
+              systemMessage: {
+                systemMessage: `SDD Kit ${pc.key} period spend notice (${pc.bucket}): ${fmt(pc.spent)} / ${fmt(pc.cap, 2)}.`,
               },
             });
           }
@@ -197,7 +313,7 @@ function main() {
       terminationBehavior = "terminate";
       injectSteps.push({
         errorMessage: {
-          userMessage: `SDD Kit global budget cap reached ($${totalSpentUsd.toFixed(4)} / $${globalBudget.maxTotalUsd.toFixed(2)}). Increase global.maxTotalUsd or set global.enforce: false in ${budgetFileRel} (resolved: ${resolveBudgetFilePath(workspaceDir, projectConfig)}).`,
+          userMessage: `SDD Kit global budget cap reached (${fmt(totalSpentUsd)} / ${fmt(globalBudget.maxTotalUsd, 2)}). Increase global.maxTotalUsd or set global.enforce: false in ${budgetFileRel} (resolved: ${resolveBudgetFilePath(workspaceDir, projectConfig)}).`,
         },
       });
     } else if (globalUtilPct >= globalBudget.softWarnPct) {
@@ -206,7 +322,7 @@ function main() {
         convState[globalWarnKey] = new Date().toISOString();
         injectSteps.push({
           systemMessage: {
-            systemMessage: `SDD Kit Global Budget Warning: ${globalUtilPct.toFixed(1)}% of total budget used ($${totalSpentUsd.toFixed(4)} / $${globalBudget.maxTotalUsd.toFixed(2)}).`,
+            systemMessage: `SDD Kit Global Budget Warning: ${globalUtilPct.toFixed(1)}% of total budget used (${fmt(totalSpentUsd)} / ${fmt(globalBudget.maxTotalUsd, 2)}).`,
           },
         });
       }

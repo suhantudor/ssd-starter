@@ -1,7 +1,7 @@
 {
   "name": "sdd-kit",
   "displayName": "SDD Kit",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Project-agnostic, IDE-independent Spec-Driven Development kit: built-in stdio MCP server, lifecycle hooks, portable declarative workflows, extensible core/project plugins, Specs/Tasks hierarchy, centralized budgets, brownfield discovery, drift detection, executable Gherkin adapters, and CI gates.",
   "suggestedPrompts": [
     "Run sdd discover --scan to map this repository into domain specs",

@@ -7,6 +7,15 @@
    - `sdd-docs` — Docs/ADR rules and `sdd-adr-authoring` skill.
 2. **Project Plugins (`.sdd/project/plugins/`)** — Repository-owned plugins that survive `upgrade-core`. Enabled by default unless disabled via `sdd plugin disable <name>`.
 
+## Lifecycle Hooks (`plugin.json`)
+
+Enabled plugins can declare shell commands under `lifecycleHooks` (validated by `.sdd/core/schemas/plugin.schema.json`):
+
+- `onApprove` — invoked after `sdd approve` succeeds
+- `onPhaseChange` — invoked after `sdd phase` transitions
+- `onVerify` — invoked after `sdd verify` writes `verification.json`
+- `onCiCheck` — invoked during `ci-check.mjs` (non-zero exit fails the CI gate)
+
 ## CLI Commands
 
 ```bash
@@ -16,5 +25,3 @@ node .sdd/core/scripts/sdd.mjs plugin enable <name>
 node .sdd/core/scripts/sdd.mjs plugin disable <name>
 node .sdd/core/scripts/sdd.mjs plugin sync
 ```
-
-Each plugin follows a portable plugin layout (`plugin.json`, optional `hooks.json`, `mcp_config.json`, `rules/AGENTS.md`, `skills/<skill>/SKILL.md`, `agents/<agent>.md`).

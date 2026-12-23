@@ -28,16 +28,20 @@ node .sdd/core/scripts/sdd.mjs commands --json
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--profile lite\|standard\|strict] [--plugins <list>] [--ide <list>] [--ci <provider>] [--mode advisory\|strict] [--allow-custom-lang] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, optionally generate IDE/CI configs, and add `"sdd"` script to `package.json`. |
 | `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
 | `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print the core upgrade command. |
-| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, workflows, plugins, `COMMANDS.md`, and spec drift. |
+| `doctor` | `sdd doctor [--json]` | Validate `config.json` and `budget.json` schemas, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, `schemas/`, workflows, plugins, `COMMANDS.md`, and spec drift. |
 
 **Key flags (`init`)**:
-- `--lang <list>` — comma-separated languages (`ts,js,go,python,rust,java,csharp,ruby`)
-- `--adapter <name>` — BDD adapter (`playwright-bdd | vitest-cucumber | pytest-bdd | godog | none`)
+- `--lang <list>` — comma-separated languages (`ts,js,go,python,rust,java,kotlin,csharp,ruby,php,swift,dart,elixir,cpp,terraform,sql`)
+- `--allow-custom-lang` — allow custom language identifiers not in built-in presets
+- `--adapter <name>` — test/BDD adapter (`playwright-bdd | vitest-cucumber | pytest-bdd | godog | cucumber-jvm | cucumber-rs | reqnroll | behat | junit | ctrf | multi | none`)
+- `--profile <name>` — rigor profile (`lite | standard | strict`, default: `standard`)
 - `--prefix <PREFIX>` — project ID prefix for Specs (e.g., `APP`, `GK`, `CC`)
 - `--plugins <list>` — comma-separated opt-in core plugins to enable on init (e.g., `sdd-security,sdd-docs`)
+- `--ide <list>` — generate IDE configs (`antigravity,claude-code,cursor,codex,copilot,windsurf`)
+- `--ci <provider>` — generate CI workflow (`github | gitlab | circleci | bitbucket | azure`)
 - `--mode advisory|strict` — guard mode for protected paths (default: `advisory`)
 - `--discover` — run `sdd discover --scan` immediately after setup
 - `-i, --interactive` — guided 3-question setup using detected defaults
@@ -77,13 +81,14 @@ node .sdd/core/scripts/sdd.mjs discover --diff
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces api,ui,...] [--force]` | Create a spec (auto-assigns `<PREFIX>-001` when ID is omitted) with `tasks.md` and requested scenario templates. |
+| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>] [--force]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenario templates (supports `.sdd/project/templates/` overrides). |
+| `archive` | `sdd archive <ID-or-dir> [--unarchive]` | Move a completed spec between `.sdd/project/specs/` and `.sdd/project/archive/`. |
 | `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
 | `task add` | `sdd task add [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task to `tasks.md`. |
 | `task start` | `sdd task start <T#> [--spec <ID>] [--conversation <id>]` | Mark `T#` active so token spend is attributed to `byTask[]`. |
 | `task done` | `sdd task done [<T#>] [--spec <ID>]` | Check off `T#` in `tasks.md` and clear `activeTask`. |
 
-Supported `--surfaces`: `api`, `ui`, `flows`, `webhooks`, `security`, `integrations`, `cli`, `a11y`, `seo`.
+Supported `--surfaces`: `api`, `ui`, `flows`, `webhooks`, `security`, `integrations`, `cli`, `a11y`, `seo`, `mobile`, `data`, `infra` (plus custom entries in `config.surfaces`).
 
 **Examples**:
 
@@ -129,7 +134,7 @@ node .sdd/core/scripts/sdd.mjs pr-summary
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
 | `explain` | `sdd explain [ID \| /route \| file] [--json]` | Explain project overview, a specific spec, or reverse-lookup which spec owns a route or source file. |
-| `tree` | `sdd tree [--budget] [--tasks] [--json]` | Print ASCII tree of Project → Specs → Tasks with optional spend and checklist items. |
+| `tree` | `sdd tree [--budget] [--tasks] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]` | Print ASCII tree of Project → Specs → Tasks with optional spend, checklist items, and filters. |
 | `search` | `sdd search <query> [--json]` | Search specs, `spec.md`, and `tasks.md` for a keyword, ID, or route. |
 | `coverage` | `sdd coverage [--fail-under <pct>] [--include-spec-md] [--include-dev] [--json]` | Check discovered API/UI route coverage across `scenarios/*.feature`. |
 | `dashboard` | `sdd dashboard [--out <path> \| --stdout]` | Generate `.sdd/project/dashboard.md` with specs, route coverage, ad-hoc spend, and efficiency insights. |
@@ -154,9 +159,10 @@ node .sdd/core/scripts/sdd.mjs context
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `budget` | `sdd budget [show] [--json]` | Display Global, Ad-hoc, Default, and Spec budgets with progress bars. |
+| `budget` | `sdd budget [show] [--json]` | Display Global, Period, Limit, Ad-hoc, Default, and Spec budgets with progress bars. |
 | `budget set` | `sdd budget set <global\|default\|adhoc\|SPEC-ID> <usd>` | Update `.sdd/project/budget.json` safely. |
 | `budget report` | `sdd budget report [SPEC-ID\|adhoc] [--json]` | Show spend by phase, task, model, subagents, rework, cache hit %, and efficiency hints. |
+| `budget record` | `sdd budget record --spec <ID\|adhoc> --model <name> --input <n> --output <n> [--cache-read <n>] [--cache-write <n>] [--reasoning <n>] [--cost <usd>] [--task <T#>] [--phase <PHASE>]` | Manually record external/CI agent spend into `expense-report.*`, `ledger.csv`, and rolling period spend. |
 | `budget bypass` | `sdd budget bypass <SPEC-ID> <on\|off>` | Toggle `hardCapBypass` for a spec. |
 | `budget reset-adhoc` | `sdd budget reset-adhoc` | Reset `.sdd/.cache/adhoc-expense.json`. |
 
@@ -182,9 +188,14 @@ node .sdd/core/scripts/sdd.mjs budget reset-adhoc
 | `plugin enable` | `sdd plugin enable <name>` | Enable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
 | `plugin disable` | `sdd plugin disable <name>` | Disable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
 | `plugin sync` | `sdd plugin sync [--json]` | Rebuild managed entries in `.agent/plugins.json` while preserving unrelated user entries. |
-| `workflow list` | `sdd workflow list [--json]` | List portable declarative workflows in `.sdd/core/workflows/` and `.sdd/project/workflows/`. |
+| `workflow list` | `sdd workflow list [--json]` | List portable declarative workflows in `.sdd/core/workflows/` and `.sdd/project/workflows/` (project overrides core). |
 | `workflow show` | `sdd workflow show <name> [--json]` | Show workflow runbook path, description, mode, and declarative steps. |
-| `workflow run` | `sdd workflow run <name> [--spec <ID>] [--run-checks] [--dry-run] [--json]` | Execute deterministic `command` steps via Node.js and emit structured `agent`/`gate` steps for any agent or CI runner. |
+| `workflow create` | `sdd workflow create <name> [--mode sequential\|parallel] [--description "..."] [--force]` | Scaffold a project-owned workflow under `.sdd/project/workflows/<name>/`. |
+| `workflow run` | `sdd workflow run <name> [--spec <ID>] [--input k=v] [--run-checks] [--dry-run] [--continue-on-error] [--json]` | Execute `command` steps (parallel groups, `when`, retries, timeouts), persist run state, and emit structured `agent`/`gate` steps. |
+| `workflow status` | `sdd workflow status [<runId>] [--json]` | List recent workflow runs or inspect a persisted run state. |
+| `workflow resume` | `sdd workflow resume <runId> [--step <id>] [--verdict PASS\|CHANGES_REQUESTED\|BLOCKED] [--output <text\|json>] [--json]` | Complete a paused step and continue executing remaining workflow steps. |
+| `sync` | `sdd sync [--ide antigravity,claude-code,cursor,codex,copilot,windsurf] [--json]` | Generate IDE instruction blocks and MCP configs non-destructively. |
+| `ci-init` | `sdd ci-init [--provider github\|gitlab\|circleci\|bitbucket\|azure] [--out <path>] [--git-hooks] [--force] [--json]` | Generate a stack-aware CI verification pipeline and optional git pre-push hook. |
 
 **Examples**:
 
@@ -220,8 +231,8 @@ node .sdd/core/scripts/sdd.mjs commands --json
 
 | Script | Syntax | Purpose |
 | :--- | :--- | :--- |
-| `mcp/server.mjs` | `node .sdd/core/mcp/server.mjs` | Zero-dependency stdio MCP server exposing `sdd_*` tools and `sdd://` resources (configured in `.sdd/core/mcp_config.json`). |
-| `ci-check.mjs` | `node .sdd/core/scripts/ci-check.mjs [--allow-active] [--max-budget <usd>] [--require-verified] [--min-coverage <pct>]` | CI gate validating active state, drift, Clarify Gate, tags, verification, and coverage. |
+| `mcp/server.mjs` | `node .sdd/core/mcp/server.mjs` | Zero-dependency stdio MCP server v3 exposing 16 `sdd_*` tools, `.feature`/spec `sdd://` resources, and 3 prompts (configured in `.sdd/core/mcp_config.json`). |
+| `ci-check.mjs` | `node .sdd/core/scripts/ci-check.mjs [--allow-active] [--workspace <name>] [--max-budget <usd>] [--require-verified] [--min-coverage <pct>]` | CI gate validating active state, drift, Clarify Gate, tags, profile rules, verification, coverage, and plugin `onCiCheck` hooks. |
 | `expense-tracker.mjs` | `node .sdd/core/scripts/expense-tracker.mjs --transcript <file.jsonl> --spec <ID-or-path> [--task <T#>]` | Manual/offline transcript cost calculation for a spec (shim forwarding to `hooks/expense-tracker.mjs`). |
 
 **Examples**:

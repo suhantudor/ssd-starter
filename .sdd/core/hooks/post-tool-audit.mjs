@@ -1,6 +1,8 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import { matchesPathPatterns } from "../scripts/lib/glob.mjs";
+import { resolveWorkspaceForPath } from "../scripts/lib/profiles.mjs";
 import {
   checkSpecDrift,
   listAllSpecs,
@@ -25,16 +27,6 @@ function normalizeRelativePath(workspaceDir, rawPath) {
   }
   const absPath = isAbsolute(rawPath) ? rawPath : join(workspaceDir, rawPath);
   return relative(workspaceDir, absPath).replaceAll("\\", "/");
-}
-
-function matchesAnyPrefix(relPath, prefixes) {
-  if (!relPath) {
-    return false;
-  }
-  return prefixes.some((prefix) => {
-    const clean = String(prefix).replaceAll("\\", "/");
-    return relPath === clean || relPath.startsWith(clean);
-  });
 }
 
 function isSpecContractFile(specDirRel, relPath) {
@@ -111,7 +103,16 @@ function main() {
   const strictPaths = Array.isArray(projectConfig.guard?.strictPaths) ? projectConfig.guard.strictPaths : [];
   const specsDirRel = String(projectConfig.specsDir || ".sdd/project/specs").replace(/\/+$/, "") + "/";
 
-  if (matchesAnyPrefix(relPath, [...protectedPaths, ...strictPaths, specsDirRel])) {
+  const ws = resolveWorkspaceForPath(projectConfig, relPath);
+  const wsProtected = Array.isArray(ws?.config?.protectedPaths) ? ws.config.protectedPaths : [];
+  const wsStrict = Array.isArray(ws?.config?.strictPaths) ? ws.config.strictPaths : [];
+  if (
+    matchesPathPatterns(relPath, protectedPaths) ||
+    matchesPathPatterns(relPath, strictPaths) ||
+    matchesPathPatterns(relPath, wsProtected) ||
+    matchesPathPatterns(relPath, wsStrict) ||
+    matchesPathPatterns(relPath, [specsDirRel])
+  ) {
     const focus = resolveConversationFocus(workspaceDir, projectConfig, { conversationId, artifactDir });
     appendEditAudit(workspaceDir, {
       timestamp: now,

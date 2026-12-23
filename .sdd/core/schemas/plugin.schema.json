@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdd-kit.local/schemas/plugin.schema.json",
+  "title": "sdd-kit Plugin Manifest",
+  "type": "object",
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "displayName": { "type": "string" },
+    "version": { "type": "string" },
+    "description": { "type": "string" },
+    "disabled": { "type": "boolean" },
+    "suggestedPrompts": { "type": "array", "items": { "type": "string" } },
+    "lifecycleHooks": {
+      "type": "object",
+      "properties": {
+        "onApprove": { "type": "string" },
+        "onPhaseChange": { "type": "string" },
+        "onVerify": { "type": "string" },
+        "onCiCheck": { "type": "string" }
+      }
+    }
+  }
+}

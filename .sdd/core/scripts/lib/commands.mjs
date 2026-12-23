@@ -68,12 +68,22 @@ export const COMMAND_GROUPS = [
       {
         name: "new",
         runner: "sdd new",
-        usage: 'sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces api,ui,...]',
+        usage: 'sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature|bugfix|hotfix|refactor|spike|chore] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]',
         summary:
           "Create a spec (auto-assigns <PREFIX>-001 when ID is omitted) under .sdd/project/specs/ with tasks.md and scenarios.",
         examples: [
           "node .sdd/core/scripts/sdd.mjs new checkout --surfaces api,ui,flows",
-          'node .sdd/core/scripts/sdd.mjs new APP-001 checkout --title "Checkout" --surfaces api,ui',
+          'node .sdd/core/scripts/sdd.mjs new APP-001 checkout --type bugfix --domain billing',
+        ],
+      },
+      {
+        name: "archive",
+        runner: "sdd archive",
+        usage: "sdd archive <ID-or-dir> [--unarchive]",
+        summary: "Move a completed spec between .sdd/project/specs/ and .sdd/project/archive/.",
+        examples: [
+          "node .sdd/core/scripts/sdd.mjs archive APP-001",
+          "node .sdd/core/scripts/sdd.mjs archive APP-001 --unarchive",
         ],
       },
       {
@@ -166,8 +176,8 @@ export const COMMAND_GROUPS = [
       {
         name: "tree",
         runner: "sdd tree",
-        usage: "sdd tree [--budget] [--tasks] [--json]",
-        summary: "Render ASCII tree of Project -> Specs -> Tasks with optional spend and checklist.",
+        usage: "sdd tree [--budget] [--tasks] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]",
+        summary: "Render ASCII tree of Project -> Specs -> Tasks with optional spend, checklist, and filters.",
         examples: ["node .sdd/core/scripts/sdd.mjs tree --budget --tasks"],
       },
       {
@@ -206,19 +216,20 @@ export const COMMAND_GROUPS = [
       {
         name: "budget",
         runner: "sdd budget",
-        usage: "sdd budget [show | set | report | bypass | reset-adhoc] [--json]",
-        summary: "Inspect and manage Global, Ad-hoc, Default, Spec, and Task budgets from .sdd/project/budget.json.",
+        usage: "sdd budget [show | set | report | record | bypass | reset-adhoc] [--json]",
+        summary: "Inspect and manage Global, Period, Limit, Ad-hoc, Default, Spec, and Task budgets from .sdd/project/budget.json.",
         subcommands: [
           "show [--json]",
           "set <global|default|adhoc|SPEC-ID> <usd>",
           "report [SPEC-ID|adhoc] [--json]",
+          "record --spec <ID|adhoc> --model <name> --input <n> --output <n> [--cost <usd>]",
           "bypass <SPEC-ID> <on|off>",
           "reset-adhoc",
         ],
         examples: [
           "node .sdd/core/scripts/sdd.mjs budget",
           "node .sdd/core/scripts/sdd.mjs budget set APP-001 50",
-          "node .sdd/core/scripts/sdd.mjs budget report APP-001",
+          "node .sdd/core/scripts/sdd.mjs budget record --spec APP-001 --model claude-sonnet --input 10000 --output 2000",
         ],
       },
     ],
@@ -247,18 +258,35 @@ export const COMMAND_GROUPS = [
       {
         name: "workflow",
         runner: "sdd workflow",
-        usage: "sdd workflow <list|show|run> [name] [--spec <ID>] [--run-checks] [--dry-run] [--json]",
-        summary: "List, inspect, or run portable declarative workflows under .sdd/core/workflows/ and .sdd/project/workflows/.",
+        usage: "sdd workflow <list|show|create|run|status|resume> [name|runId] [--spec <ID>] [--input k=v] [--run-checks] [--dry-run] [--json]",
+        summary: "List, inspect, create, run, monitor, or resume portable declarative workflows.",
         subcommands: [
           "list [--json]",
           "show <name> [--json]",
-          "run <name> [--spec <ID>] [--run-checks] [--dry-run] [--json]",
+          'create <name> [--mode sequential|parallel] [--description "..."] [--force]',
+          "run <name> [--spec <ID>] [--input k=v] [--run-checks] [--dry-run] [--json]",
+          "status [<runId>] [--json]",
+          "resume <runId> [--step <id>] [--verdict PASS|CHANGES_REQUESTED|BLOCKED] [--output <text|json>] [--json]",
         ],
         examples: [
           "node .sdd/core/scripts/sdd.mjs workflow list",
-          "node .sdd/core/scripts/sdd.mjs workflow show multi-angle-review --json",
+          "node .sdd/core/scripts/sdd.mjs workflow create release-check --mode sequential",
           "node .sdd/core/scripts/sdd.mjs workflow run multi-angle-review --spec APP-001 --dry-run --json",
         ],
+      },
+      {
+        name: "sync",
+        runner: "sdd sync",
+        usage: "sdd sync [--ide antigravity,claude-code,cursor,codex,copilot,windsurf] [--json]",
+        summary: "Generate IDE-specific rule files and MCP configurations from .sdd/project/.",
+        examples: ["node .sdd/core/scripts/sdd.mjs sync --ide claude-code,cursor,codex,copilot"],
+      },
+      {
+        name: "ci-init",
+        runner: "sdd ci-init",
+        usage: "sdd ci-init [--provider github|gitlab|circleci|bitbucket|azure] [--out <path>] [--git-hooks] [--force] [--json]",
+        summary: "Generate a stack-aware CI verification pipeline and optional git pre-push hook.",
+        examples: ["node .sdd/core/scripts/sdd.mjs ci-init --provider github --git-hooks"],
       },
     ],
   },

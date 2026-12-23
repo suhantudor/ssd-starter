@@ -1,9 +1,10 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "version": 1,
   "enabled": true,
   "projectName": "pulsebill",
   "idPrefix": "BILL",
+  "profile": "standard",
   "languages": [
     "ts"
   ],

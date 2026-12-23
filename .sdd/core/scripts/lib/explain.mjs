@@ -1,11 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { matchesPathPatterns } from "./glob.mjs";
+import { resolveWorkspaceForPath } from "./profiles.mjs";
 import {
   checkSpecDrift,
   expandFeaturePaths,
+  formatCurrency,
   inspectFeatureFiles,
   listAllSpecs,
+  loadBudgetConfig,
   parseTasksFile,
   readFocusRegistry,
   readJsonSafe,
@@ -56,11 +60,16 @@ function explainProject(workspaceDir, config, json) {
   }
   const totalSpend = specSpend + adhocSpend;
 
+  const currency = loadBudgetConfig(workspaceDir, config).currency || "USD";
+  const fmt = (v, d = 4) => formatCurrency(v, currency, d);
+
   const data = {
     kind: "project",
     projectName: config.projectName || basename(workspaceDir),
     idPrefix: resolveIdPrefix(config),
+    profile: config.profile || "standard",
     languages: config.languages || [],
+    workspaces: Object.keys(config.workspaces || {}),
     adapter: config.bdd?.adapter || "none",
     guardMode: config.guard?.mode || "advisory",
     specs: specs.length,
@@ -68,6 +77,7 @@ function explainProject(workspaceDir, config, json) {
     coveragePct: coverage.coveragePct,
     coveredRoutes: coverage.covered,
     totalRoutes: coverage.total,
+    currency,
     spend: {
       totalUsd: totalSpend,
       specsUsd: specSpend,
@@ -90,12 +100,12 @@ function explainProject(workspaceDir, config, json) {
     : "unbound (Free-Form)";
 
   const lines = [
-    `Project: ${data.projectName} (prefix: ${data.idPrefix})`,
-    `Stack:   ${data.languages.join(", ") || "unspecified"} | Adapter: ${data.adapter} | Guard: ${data.guardMode}`,
+    `Project: ${data.projectName} (prefix: ${data.idPrefix}, profile: ${data.profile})`,
+    `Stack:   ${data.languages.join(", ") || "unspecified"} | Adapter: ${data.adapter} | Guard: ${data.guardMode}${data.workspaces.length > 0 ? ` | Workspaces: ${data.workspaces.join(", ")}` : ""}`,
     `Focus:   ${focusText}`,
     `Specs:   ${data.specs}${phases ? ` (${phases})` : ""}`,
     `Routes:  ${data.coveredRoutes}/${data.totalRoutes} covered (${data.coveragePct.toFixed(1)}%)`,
-    `Budget:  $${totalSpend.toFixed(4)} / $${globalBudget.maxTotalUsd.toFixed(2)} (specs: $${specSpend.toFixed(4)}, ad-hoc: $${adhocSpend.toFixed(4)})`,
+    `Budget:  ${fmt(totalSpend)} / ${fmt(globalBudget.maxTotalUsd, 2)} (specs: ${fmt(specSpend)}, ad-hoc: ${fmt(adhocSpend)})`,
     "",
     "Try: `sdd tree --budget`, `sdd budget`, `sdd explain <ID|/route|file>`, or `sdd discover --diff`",
   ];
@@ -112,10 +122,17 @@ function explainSpec(workspaceDir, config, spec, json) {
   const verification = readJsonSafe(join(specDir, "verification.json"), null);
   const summary = extractSummaryBlock(join(specDir, "spec.md"));
 
+  const currency = loadBudgetConfig(workspaceDir, config).currency || "USD";
+  const fmt = (v, d = 4) => formatCurrency(v, currency, d);
+
   const data = {
     kind: "spec",
     specId: state.specId,
     slug: state.featureSlug,
+    type: state.type || "feature",
+    domain: state.domain || null,
+    workspace: state.workspace || null,
+    tags: Array.isArray(state.tags) ? state.tags : [],
     phase: state.phase,
     approved: Boolean(state.approved),
     drifted: drift.drifted,
@@ -125,6 +142,7 @@ function explainSpec(workspaceDir, config, spec, json) {
     scenarios: features.totalScenarios,
     negativeTags: features.negativeTagsFound,
     verificationVerdict: verification?.verdict || null,
+    currency,
     spentUsd: Number(report?.totals?.costUsd ?? 0),
     budgetUsd: budget.budgetUsd,
   };
@@ -134,12 +152,17 @@ function explainSpec(workspaceDir, config, spec, json) {
     return;
   }
 
+  const metaParts = [data.type];
+  if (data.domain) metaParts.push(`domain=${data.domain}`);
+  if (data.workspace) metaParts.push(`workspace=${data.workspace}`);
+  if (data.tags.length > 0) metaParts.push(`tags=${data.tags.join(",")}`);
+
   const lines = [
-    `Spec:    ${data.specId} (${data.slug})`,
+    `Spec:    ${data.specId} (${data.slug}) [${metaParts.join(", ")}]`,
     `Phase:   ${data.phase} | Approved: ${data.approved ? "Yes" : "No"}${data.drifted ? " [DRIFT]" : ""}`,
     `Tasks:   ${data.tasks.completed}/${data.tasks.total}${data.activeTask ? ` (active: ${data.activeTask})` : ""}`,
     `Tests:   ${data.scenarios} scenario(s) | Negative: ${data.negativeTags.join(", ") || "none"}${data.verificationVerdict ? ` | Verdict: ${data.verificationVerdict}` : ""}`,
-    `Budget:  $${data.spentUsd.toFixed(4)} / $${data.budgetUsd.toFixed(2)}`,
+    `Budget:  ${fmt(data.spentUsd)} / ${fmt(data.budgetUsd, 2)}`,
   ];
   if (summary) {
     lines.push("", summary);
@@ -198,8 +221,15 @@ function explainRouteOrFile(workspaceDir, config, target, json) {
 
   const protectedPaths = Array.isArray(config.guard?.protectedPaths) ? config.guard.protectedPaths : [];
   const strictPaths = Array.isArray(config.guard?.strictPaths) ? config.guard.strictPaths : [];
-  const isProtected = protectedPaths.some((p) => cleanTarget === p || cleanTarget.startsWith(p));
-  const isStrict = strictPaths.some((p) => cleanTarget === p || cleanTarget.startsWith(p));
+  const ws = resolveWorkspaceForPath(config, cleanTarget);
+  const wsProtected = Array.isArray(ws?.config?.protectedPaths) ? ws.config.protectedPaths : [];
+  const wsStrict = Array.isArray(ws?.config?.strictPaths) ? ws.config.strictPaths : [];
+  const isProtected =
+    matchesPathPatterns(cleanTarget, protectedPaths) || matchesPathPatterns(cleanTarget, wsProtected);
+  const isStrict =
+    matchesPathPatterns(cleanTarget, strictPaths) ||
+    matchesPathPatterns(cleanTarget, wsStrict) ||
+    (isProtected && ws?.config?.mode === "strict");
 
   const data = {
     kind: isRoute ? "route" : "file",

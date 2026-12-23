@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -13,7 +13,7 @@ import {
 
 const CORE_DIR = resolve(import.meta.dirname, "..");
 const SDD_CLI = join(CORE_DIR, "scripts", "sdd.mjs");
-const SERVER_VERSION = "2.1.0";
+const SERVER_VERSION = "3.0.0";
 
 function resolveDefaultWorkspace() {
   const repoRootCandidate = resolve(CORE_DIR, "..", "..");
@@ -55,12 +55,17 @@ const TOOLS = [
   },
   {
     name: "sdd_tree",
-    description: "Return the Project -> Specs -> Tasks tree with optional budgets and tasks.",
+    description: "Return the Project -> Specs -> Tasks tree with optional budgets, tasks, and filters.",
     inputSchema: {
       type: "object",
       properties: {
         budget: { type: "boolean", description: "Include spend vs budget." },
         tasks: { type: "boolean", description: "Include task checklist items." },
+        domain: { type: "string", description: "Filter by domain metadata." },
+        phase: { type: "string", description: "Filter by lifecycle phase." },
+        tag: { type: "string", description: "Filter by tag." },
+        workspace: { type: "string", description: "Filter by monorepo workspace." },
+        include_archived: { type: "boolean", description: "Include archived specs." },
         json: { type: "boolean", description: "Return JSON output.", default: true },
         dir: { type: "string", description: "Optional target workspace directory." },
       },
@@ -80,17 +85,26 @@ const TOOLS = [
   },
   {
     name: "sdd_budget",
-    description: "Inspect or update SDD budgets (show, set, report, bypass, reset-adhoc).",
+    description: "Inspect, update, or record SDD budgets (show, set, report, record, bypass, reset-adhoc).",
     inputSchema: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["show", "set", "report", "bypass", "reset-adhoc"],
+          enum: ["show", "set", "report", "record", "bypass", "reset-adhoc"],
           default: "show",
         },
         target: { type: "string", description: "Budget target (global, default, adhoc, or SPEC-ID)." },
         value: { type: "string", description: "USD amount (for set) or on/off (for bypass)." },
+        model: { type: "string", description: "Model name for action=record." },
+        input: { type: "number", description: "Uncached input tokens for action=record." },
+        output: { type: "number", description: "Output tokens for action=record." },
+        cache_read: { type: "number", description: "Cache read tokens for action=record." },
+        cache_write: { type: "number", description: "Cache write tokens for action=record." },
+        reasoning: { type: "number", description: "Reasoning tokens for action=record." },
+        cost: { type: "number", description: "Explicit cost override for action=record." },
+        task: { type: "string", description: "Task ID for action=record." },
+        phase: { type: "string", description: "Phase for action=record." },
         json: { type: "boolean", default: true },
         dir: { type: "string", description: "Optional target workspace directory." },
       },
@@ -98,18 +112,63 @@ const TOOLS = [
   },
   {
     name: "sdd_new",
-    description: "Create a new spec folder under .sdd/project/specs/ with spec.md, tasks.md, and scenarios.",
+    description: "Create a new spec folder under .sdd/project/specs/ with spec.md, tasks.md, and optional scenarios.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Optional explicit spec ID (auto-prefixed if omitted)." },
         slug: { type: "string", description: "Kebab-case spec slug." },
         title: { type: "string", description: "Human-readable spec title." },
+        type: { type: "string", enum: ["feature", "bugfix", "hotfix", "refactor", "spike", "chore"] },
+        domain: { type: "string", description: "Optional domain tag." },
+        owner: { type: "string", description: "Optional owner/team." },
+        tags: { type: "string", description: "Comma-separated tags." },
+        workspace: { type: "string", description: "Optional monorepo workspace key." },
         budget: { type: "number", description: "Budget cap in USD." },
-        surfaces: { type: "string", description: "Comma-separated surfaces (e.g. api,ui,flows)." },
+        surfaces: { type: "string", description: "Comma-separated surfaces (e.g. api,ui,flows,mobile,data,infra)." },
         dir: { type: "string", description: "Optional target workspace directory." },
       },
       required: ["slug"],
+    },
+  },
+  {
+    name: "sdd_focus",
+    description: "Bind, check, or clear the conversation focus (spec, adhoc, unbound, status).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["spec", "adhoc", "unbound", "status"], default: "status" },
+        spec: { type: "string", description: "Spec ID when mode=spec." },
+        task: { type: "string", description: "Optional active task ID." },
+        conversation: { type: "string", description: "Optional conversation ID." },
+        dir: { type: "string", description: "Optional target workspace directory." },
+      },
+    },
+  },
+  {
+    name: "sdd_archive",
+    description: "Archive or unarchive a spec between .sdd/project/specs/ and .sdd/project/archive/.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        spec: { type: "string", description: "Spec ID or directory." },
+        unarchive: { type: "boolean", description: "Restore an archived spec." },
+        dir: { type: "string", description: "Optional target workspace directory." },
+      },
+      required: ["spec"],
+    },
+  },
+  {
+    name: "sdd_sync",
+    description: "Generate IDE instruction/MCP configs (claude-code, cursor, codex, copilot, windsurf) or CI pipelines.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ide: { type: "string", description: "Comma-separated IDE targets." },
+        ci: { type: "string", enum: ["github", "gitlab", "circleci", "bitbucket", "azure"] },
+        git_hooks: { type: "boolean", description: "Install pre-push hook when generating CI config." },
+        dir: { type: "string", description: "Optional target workspace directory." },
+      },
     },
   },
   {
@@ -219,13 +278,20 @@ const TOOLS = [
   },
   {
     name: "sdd_workflows",
-    description: "List, inspect, or run portable declarative workflows in .sdd/core/workflows/ and .sdd/project/workflows/.",
+    description: "List, inspect, create, run, check status, or resume portable declarative workflows.",
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["list", "show", "run"], default: "list" },
-        name: { type: "string", description: "Workflow name when action=show or action=run." },
+        action: { type: "string", enum: ["list", "show", "create", "run", "status", "resume"], default: "list" },
+        name: { type: "string", description: "Workflow name for show/create/run." },
         spec: { type: "string", description: "Optional spec ID when action=run." },
+        run_id: { type: "string", description: "Workflow run ID for status/resume." },
+        step: { type: "string", description: "Step ID to complete when action=resume." },
+        verdict: { type: "string", description: "Step verdict when action=resume." },
+        output: { type: "string", description: "Step output (text or JSON) when action=resume." },
+        inputs: { type: "object", description: "Key-value workflow inputs when action=run." },
+        mode: { type: "string", enum: ["sequential", "parallel"], description: "Mode when action=create." },
+        description: { type: "string", description: "Description when action=create." },
         dry_run: { type: "boolean", description: "Plan steps without executing commands when action=run." },
         run_checks: { type: "boolean", description: "Pass --run-checks when action=run." },
         dir: { type: "string", description: "Optional target workspace directory." },
@@ -245,6 +311,11 @@ function buildCliArgs(toolName, args = {}) {
       const cli = ["tree"];
       if (args.budget) cli.push("--budget");
       if (args.tasks) cli.push("--tasks");
+      if (args.domain) cli.push("--domain", String(args.domain));
+      if (args.phase) cli.push("--phase", String(args.phase));
+      if (args.tag) cli.push("--tag", String(args.tag));
+      if (args.workspace) cli.push("--workspace", String(args.workspace));
+      if (args.include_archived) cli.push("--include-archived");
       if (args.json !== false) cli.push("--json");
       return cli;
     }
@@ -257,6 +328,20 @@ function buildCliArgs(toolName, args = {}) {
     case "sdd_budget": {
       const action = String(args.action || "show");
       const cli = ["budget", action];
+      if (action === "record") {
+        if (args.target) cli.push("--spec", String(args.target));
+        if (args.model) cli.push("--model", String(args.model));
+        if (args.input !== undefined) cli.push("--input", String(args.input));
+        if (args.output !== undefined) cli.push("--output", String(args.output));
+        if (args.cache_read !== undefined) cli.push("--cache-read", String(args.cache_read));
+        if (args.cache_write !== undefined) cli.push("--cache-write", String(args.cache_write));
+        if (args.reasoning !== undefined) cli.push("--reasoning", String(args.reasoning));
+        if (args.cost !== undefined) cli.push("--cost", String(args.cost));
+        if (args.task) cli.push("--task", String(args.task));
+        if (args.phase) cli.push("--phase", String(args.phase));
+        cli.push("--json");
+        return cli;
+      }
       if (args.target) cli.push(String(args.target));
       if (args.value !== undefined && args.value !== null && args.value !== "") cli.push(String(args.value));
       if ((action === "show" || action === "report") && args.json !== false) cli.push("--json");
@@ -267,8 +352,42 @@ function buildCliArgs(toolName, args = {}) {
       if (args.id) cli.push(String(args.id));
       cli.push(String(args.slug));
       if (args.title) cli.push("--title", String(args.title));
+      if (args.type) cli.push("--type", String(args.type));
+      if (args.domain) cli.push("--domain", String(args.domain));
+      if (args.owner) cli.push("--owner", String(args.owner));
+      if (args.tags) cli.push("--tags", String(args.tags));
+      if (args.workspace) cli.push("--workspace", String(args.workspace));
       if (args.budget !== undefined && args.budget !== null) cli.push("--budget", String(args.budget));
       if (args.surfaces) cli.push("--surfaces", String(args.surfaces));
+      return cli;
+    }
+    case "sdd_focus": {
+      const mode = String(args.mode || "status");
+      if (mode === "unbound") {
+        const cli = ["unfocus"];
+        if (args.conversation) cli.push("--conversation", String(args.conversation));
+        return cli;
+      }
+      const cli = ["focus"];
+      if (mode === "status") cli.push("--status");
+      else if (mode === "adhoc") cli.push("--adhoc");
+      else if (mode === "spec" && args.spec) cli.push(String(args.spec));
+      if (args.task) cli.push("--task", String(args.task));
+      if (args.conversation) cli.push("--conversation", String(args.conversation));
+      return cli;
+    }
+    case "sdd_archive": {
+      const cli = ["archive", String(args.spec)];
+      if (args.unarchive) cli.push("--unarchive");
+      return cli;
+    }
+    case "sdd_sync": {
+      if (args.ci) {
+        const cli = ["ci-init", "--provider", String(args.ci), "--json"];
+        if (args.git_hooks) cli.push("--git-hooks");
+        return cli;
+      }
+      const cli = ["sync", "--ide", String(args.ide || "antigravity"), "--json"];
       return cli;
     }
     case "sdd_task": {
@@ -340,11 +459,22 @@ function buildCliArgs(toolName, args = {}) {
     case "sdd_workflows": {
       const action = String(args.action || "list");
       const cli = ["workflow", action];
-      if ((action === "show" || action === "run") && args.name) cli.push(String(args.name));
+      if ((action === "show" || action === "run" || action === "create") && args.name) cli.push(String(args.name));
+      if ((action === "status" || action === "resume") && args.run_id) cli.push(String(args.run_id));
+      if (action === "create") {
+        if (args.mode) cli.push("--mode", String(args.mode));
+        if (args.description) cli.push("--description", String(args.description));
+      }
       if (action === "run") {
         if (args.spec) cli.push("--spec", String(args.spec));
+        if (args.inputs && typeof args.inputs === "object") cli.push("--inputs", JSON.stringify(args.inputs));
         if (args.dry_run) cli.push("--dry-run");
         if (args.run_checks) cli.push("--run-checks");
+      }
+      if (action === "resume") {
+        if (args.step) cli.push("--step", String(args.step));
+        if (args.verdict) cli.push("--verdict", String(args.verdict));
+        if (args.output !== undefined) cli.push("--output", String(args.output));
       }
       cli.push("--json");
       return cli;
@@ -409,6 +539,9 @@ function listResources(workspaceDir) {
         { name: "spec.md", mimeType: "text/markdown" },
         { name: "tasks.md", mimeType: "text/markdown" },
         { name: "state.json", mimeType: "application/json" },
+        { name: "changes.md", mimeType: "text/markdown" },
+        { name: "verification.json", mimeType: "application/json" },
+        { name: "expense-report.md", mimeType: "text/markdown" },
       ]) {
         const filePath = join(spec.specDir, file.name);
         if (existsSync(filePath)) {
@@ -419,10 +552,86 @@ function listResources(workspaceDir) {
           });
         }
       }
+      const scenariosDir = join(spec.specDir, "scenarios");
+      if (existsSync(scenariosDir)) {
+        for (const f of readdirSync(scenariosDir).sort()) {
+          if (f.endsWith(".feature")) {
+            resources.push({
+              uri: `sdd://spec/${id}/scenarios/${f}`,
+              name: `${id} scenarios/${f}`,
+              mimeType: "text/plain",
+            });
+          }
+        }
+      }
     }
   }
 
   return resources;
+}
+
+const PROMPTS = [
+  {
+    name: "sdd-start-spec",
+    description: "Evaluate spec relevance, bind focus, and draft or open a spec.",
+    arguments: [{ name: "request", description: "User request summary", required: true }],
+  },
+  {
+    name: "sdd-review-spec",
+    description: "Run a Constitution, contract-parity, and QA edge-case review for a spec.",
+    arguments: [{ name: "spec", description: "Spec ID", required: true }],
+  },
+  {
+    name: "sdd-discover-repo",
+    description: "Scan a brownfield repository into domain specs and enrich contracts.",
+    arguments: [],
+  },
+];
+
+function getPrompt(name, args = {}) {
+  if (name === "sdd-start-spec") {
+    return {
+      description: "Start or bind an SDD spec",
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `Evaluate whether this request belongs to an existing spec or warrants a new spec: "${args.request || ""}". Ask the user to confirm if spec-related, bind focus via sdd_focus, and read sdd://constitution and sdd://config first.`,
+          },
+        },
+      ],
+    };
+  }
+  if (name === "sdd-review-spec") {
+    return {
+      description: "Multi-angle review prompt",
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `Audit spec ${args.spec || "<ID>"} using sdd_workflows(action="run", name="multi-angle-review", spec="${args.spec || "<ID>"}", dry_run=true) and inspect sdd://spec/${args.spec || "<ID>"}/spec.md for contract parity, security, and edge-case coverage.`,
+          },
+        },
+      ],
+    };
+  }
+  if (name === "sdd-discover-repo") {
+    return {
+      description: "Brownfield repository discovery",
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: "Run sdd_discover(mode='scan'), review the candidate domain clusters, scaffold baseline specs with sdd_discover(mode='scaffold'), and summarize next enrichment steps.",
+          },
+        },
+      ],
+    };
+  }
+  return null;
 }
 
 function readResource(workspaceDir, uri) {
@@ -442,7 +651,7 @@ function readResource(workspaceDir, uri) {
     };
   }
 
-  const specMatch = /^sdd:\/\/spec\/([A-Za-z0-9_-]+)\/(spec\.md|tasks\.md|state\.json)$/.exec(uri);
+  const specMatch = /^sdd:\/\/spec\/([A-Za-z0-9_-]+)\/(spec\.md|tasks\.md|state\.json|changes\.md|verification\.json|expense-report\.md)$/.exec(uri);
   if (specMatch && config) {
     const [, specId, fileName] = specMatch;
     const spec = resolveSpec(workspaceDir, config, specId);
@@ -452,6 +661,20 @@ function readResource(workspaceDir, uri) {
     return {
       uri,
       mimeType: fileName.endsWith(".json") ? "application/json" : "text/markdown",
+      text: readFileSync(filePath, "utf8"),
+    };
+  }
+
+  const scenarioMatch = /^sdd:\/\/spec\/([A-Za-z0-9_-]+)\/scenarios\/([A-Za-z0-9_.-]+\.feature)$/.exec(uri);
+  if (scenarioMatch && config) {
+    const [, specId, featureFile] = scenarioMatch;
+    const spec = resolveSpec(workspaceDir, config, specId);
+    if (!spec) return null;
+    const filePath = join(spec.specDir, "scenarios", featureFile);
+    if (!existsSync(filePath)) return null;
+    return {
+      uri,
+      mimeType: "text/plain",
       text: readFileSync(filePath, "utf8"),
     };
   }
@@ -481,6 +704,7 @@ function handleRequest(req) {
           capabilities: {
             tools: { listChanged: false },
             resources: { subscribe: false, listChanged: false },
+            prompts: { listChanged: false },
           },
           serverInfo: {
             name: "sdd-kit",
@@ -570,6 +794,25 @@ function handleRequest(req) {
         id,
         result: { contents: [content] },
       });
+      return;
+    }
+
+    if (method === "prompts/list") {
+      send({ jsonrpc: "2.0", id, result: { prompts: PROMPTS } });
+      return;
+    }
+
+    if (method === "prompts/get") {
+      const prompt = getPrompt(params?.name, params?.arguments);
+      if (!prompt) {
+        send({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: `Prompt not found: ${params?.name}` },
+        });
+        return;
+      }
+      send({ jsonrpc: "2.0", id, result: prompt });
       return;
     }
 
