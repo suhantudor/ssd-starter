@@ -84,7 +84,7 @@ node .sdd/core/scripts/sdd.mjs discover --diff
 | `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>] [--force]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenario templates (supports `.sdd/project/templates/` overrides). |
 | `archive` | `sdd archive <ID-or-dir> [--unarchive]` | Move a completed spec between `.sdd/project/specs/` and `.sdd/project/archive/`. |
 | `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
-| `task add` | `sdd task add [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task to `tasks.md`. |
+| `task add` | `sdd task add [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs] [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task with a classification to `tasks.md`. |
 | `task start` | `sdd task start <T#> [--spec <ID>] [--conversation <id>]` | Mark `T#` active so token spend is attributed to `byTask[]`. |
 | `task done` | `sdd task done [<T#>] [--spec <ID>]` | Check off `T#` in `tasks.md` and clear `activeTask`. |
 
@@ -95,7 +95,7 @@ Supported `--surfaces`: `api`, `ui`, `flows`, `webhooks`, `security`, `integrati
 ```bash
 node .sdd/core/scripts/sdd.mjs new checkout --surfaces api,ui,flows
 node .sdd/core/scripts/sdd.mjs new APP-001 checkout --title "Checkout" --budget 25 --surfaces api,ui
-node .sdd/core/scripts/sdd.mjs task add --tag API "Add checkout route"
+node .sdd/core/scripts/sdd.mjs task add --type task --tag API "Add checkout route"
 node .sdd/core/scripts/sdd.mjs task start T1
 node .sdd/core/scripts/sdd.mjs task done T1
 ```
@@ -106,7 +106,7 @@ node .sdd/core/scripts/sdd.mjs task done T1
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."]` | Reopen a `DONE` spec into `SPEC`, append a numbered entry to `changes.md`, preserve `previousApprovedHash`, and auto-bind the current session. |
+| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."] [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs]` | Reopen a `DONE` spec into `SPEC`, append a numbered, classified entry to `changes.md`, preserve `previousApprovedHash`, and auto-bind the current session. |
 | `approve` | `sdd approve [--spec <ID-or-dir>]` | Enforce Clarify Gate (zero `[NEEDS CLARIFICATION]` markers), set `approved: true`, and compute SHA-256 `approvedHash`. |
 | `phase` | `sdd phase <SPEC\|SCENARIOS\|TESTS\|BUILD\|VERIFY\|DONE> [--spec <ID-or-dir>] [--run-checks] [--skip-verification]` | Transition lifecycle phase and write `verification.json` on `DONE`. |
 | `status` | `sdd status [--spec <ID-or-dir>]` | Show active/specified spec status, phase, routing tier, drift, tasks, scenarios, and spend. |

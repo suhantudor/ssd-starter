@@ -39,7 +39,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenarios (supports project template overrides under `.sdd/project/templates/`). |
 | `archive` | `sdd archive <ID-or-dir> [--unarchive]` | Move a completed spec between `.sdd/project/specs/` and `.sdd/project/archive/`. |
 | `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
-| `task add` | `sdd task add [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task to `tasks.md`. |
+| `task add` | `sdd task add [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs] [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task with a classification to `tasks.md`. |
 | `task start` | `sdd task start <T#> [--spec <ID>] [--conversation <id>]` | Mark `T#` active so token spend is attributed to `byTask[]`. |
 | `task done` | `sdd task done [<T#>] [--spec <ID>]` | Check off `T#` in `tasks.md` and clear `activeTask`. |
 
@@ -47,7 +47,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."]` | Reopen a `DONE` spec into `SPEC` and log a numbered entry in `changes.md`. |
+| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."] [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs]` | Reopen a `DONE` spec into `SPEC` and log a numbered, classified entry in `changes.md`. |
 | `approve` | `sdd approve [--spec <ID-or-dir>]` | Enforce Clarify Gate (zero `[NEEDS CLARIFICATION]`), set `approved: true`, and compute SHA-256 `approvedHash`. |
 | `phase` | `sdd phase <SPEC\|SCENARIOS\|TESTS\|BUILD\|VERIFY\|DONE> [--spec <ID>] [--run-checks] [--skip-verification]` | Transition phase and write `verification.json` on `DONE`. |
 | `status` | `sdd status [--spec <ID-or-dir>]` | Show focused spec status, phase, routing tier, drift, tasks, scenarios, and spend. |

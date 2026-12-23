@@ -19,6 +19,8 @@ This repository uses **sdd-kit** for **${name}** (prefix: \`${prefix}\`, profile
 
 - Read \`.sdd/project/constitution.md\`, \`.sdd/project/config.json\`, and \`.sdd/project/budget.json\` before changing specs or protected code.
 - New chats start in **Free-Form** mode. Ask the user to confirm before binding a conversation to a spec (\`node .sdd/core/scripts/sdd.mjs focus <ID>\` or MCP \`sdd_focus\`).
+- **Strict order**: update the SDD spec, tasks, and scenarios FIRST, then change code. Never edit \`src/\` or \`drizzle/\` before the SDD files describe the change. Never skip SDD because a change looks small or urgent.
+- Classify entries in \`tasks.md\` and \`changes.md\`: use \`--type task|bugfix|feature|hotfix|refactor|spike|chore|docs\` with \`sdd task add\` and \`sdd change\`.
 - Run \`node .sdd/core/scripts/sdd.mjs help\` or use the \`sdd-kit\` MCP server (\`node .sdd/core/mcp/server.mjs\`) for specs, tasks, budgets, discovery, workflows, and verification.
 - Never edit approved \`spec.md\` or \`scenarios/*.feature\` without re-running \`sdd approve\`.
 ${END_MARKER}`;

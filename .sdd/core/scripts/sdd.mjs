@@ -9,7 +9,16 @@ import { runDiscover } from "./lib/discover.mjs";
 import { runExplain } from "./lib/explain.mjs";
 import { syncIdeTargets } from "./lib/ide-sync.mjs";
 import { discoverPlugins, runPluginCli, runPluginLifecycleHooks } from "./lib/plugins-cli.mjs";
-import { isScenariosRequired, resolveProfile, VALID_PROFILES, VALID_SPEC_TYPES, validatePhaseTransition } from "./lib/profiles.mjs";
+import {
+  isScenariosRequired,
+  normalizeWorkItemType,
+  resolveProfile,
+  VALID_PROFILES,
+  VALID_SPEC_TYPES,
+  VALID_WORK_ITEM_TYPES,
+  validatePhaseTransition,
+  workItemTypeLabel,
+} from "./lib/profiles.mjs";
 import { discoverWorkflows, runWorkflowCli } from "./lib/workflows-cli.mjs";
 import {
   appendTask,
@@ -287,8 +296,9 @@ function cmdTask(workspaceDir, config, args, flags) {
     const lines = [`Tasks for ${spec.state.specId} (${parsed.completed}/${parsed.total} done):`];
     for (const item of parsed.items) {
       const activeMark = spec.state.activeTask === item.id ? " <- active" : "";
+      const typeLabel = item.typeLabel || `[${workItemTypeLabel(item.type)}]`;
       lines.push(
-        `  [${item.done ? "x" : " "}] ${item.id}${item.tag ? ` [${item.tag}]` : ""}: ${item.title}${activeMark}`,
+        `  [${item.done ? "x" : " "}] ${item.id} [${typeLabel}]${item.tag ? ` [${item.tag}]` : ""}: ${item.title}${activeMark}`,
       );
     }
     process.stdout.write(`${lines.join("\n")}\n`);
@@ -297,8 +307,21 @@ function cmdTask(workspaceDir, config, args, flags) {
 
   if (sub === "add") {
     const title = args.slice(1).join(" ").trim();
-    const added = appendTask(spec.specDir, { tag: typeof flags.tag === "string" ? flags.tag : "", title });
-    process.stdout.write(`Added ${added.id} to ${spec.state.specId}: ${added.title}\n`);
+    const rawType = typeof flags.type === "string" && flags.type.trim() ? flags.type.trim() : "task";
+    const type = normalizeWorkItemType(rawType);
+    if (!type) {
+      throw new Error(
+        `Unsupported task type \"${rawType}\". Valid values: ${VALID_WORK_ITEM_TYPES.join(", ")}`,
+      );
+    }
+    const added = appendTask(spec.specDir, {
+      type,
+      tag: typeof flags.tag === "string" ? flags.tag : "",
+      title,
+    });
+    process.stdout.write(
+      `Added ${added.id} [${added.typeLabel}] to ${spec.state.specId}: ${added.title}\n`,
+    );
     return;
   }
 
@@ -454,7 +477,10 @@ function cmdTree(workspaceDir, config, flags) {
     if (showTasks && tasks.items.length > 0) {
       const pad = isLast ? "    " : "│   ";
       for (const t of tasks.items) {
-        lines.push(`${pad}${t.done ? "[x]" : "[ ]"} ${t.id}${t.tag ? ` [${t.tag}]` : ""}: ${t.title}`);
+        const typeLabel = t.typeLabel || `[${workItemTypeLabel(t.type)}]`;
+        lines.push(
+          `${pad}${t.done ? "[x]" : "[ ]"} ${t.id} [${typeLabel}]${t.tag ? ` [${t.tag}]` : ""}: ${t.title}`,
+        );
       }
     }
   });
@@ -767,7 +793,9 @@ function cmdApprove(workspaceDir, config, flags) {
 function cmdChange(workspaceDir, config, args, flags) {
   const targetRef = args[0] || flags.spec;
   if (!targetRef) {
-    throw new Error('Usage: sdd change <ID-or-specDir> --title "<change summary>" [--reason "..."]');
+    throw new Error(
+      'Usage: sdd change <ID-or-specDir> --title "<change summary>" [--reason "..."] [--type task|bugfix|feature|hotfix|refactor|spike|chore|docs]',
+    );
   }
 
   const { specDir, statePath, state } = resolveTargetSpec(workspaceDir, config, targetRef);
@@ -777,6 +805,14 @@ function cmdChange(workspaceDir, config, args, flags) {
     typeof flags.reason === "string" && flags.reason.trim().length > 0
       ? flags.reason.trim()
       : "Update spec contracts and executable scenarios cleanly.";
+  const rawType = typeof flags.type === "string" && flags.type.trim() ? flags.type.trim() : "task";
+  const changeType = normalizeWorkItemType(rawType);
+  if (!changeType) {
+    throw new Error(
+      `Unsupported change type \"${rawType}\". Valid values: ${VALID_WORK_ITEM_TYPES.join(", ")}`,
+    );
+  }
+  const changeTypeLabel = workItemTypeLabel(changeType);
 
   if (config.lifecycle?.allowConcurrentSpecs !== true) {
     for (const existing of listAllSpecs(workspaceDir, config)) {
@@ -813,6 +849,7 @@ function cmdChange(workspaceDir, config, args, flags) {
     "",
     `## Change #${changeNumber} (${dateStr}): ${changeTitle}`,
     "",
+    `- **Type**: ${changeTypeLabel}`,
     `- **Opened**: ${now}`,
     `- **Reason**: ${reason}`,
     `- **Previous Approved Hash**: ${previousApprovedHash ? `\`${previousApprovedHash.slice(0, 12)}\`` : "None"}`,
@@ -829,6 +866,7 @@ function cmdChange(workspaceDir, config, args, flags) {
     ...existingHistory,
     {
       number: changeNumber,
+      type: changeType,
       title: changeTitle,
       reason,
       openedAt: now,
@@ -846,7 +884,7 @@ function cmdChange(workspaceDir, config, args, flags) {
   });
 
   process.stdout.write(
-    `Reopened ${state.specId} (${basename(specDir)}) in phase SPEC for Change #${changeNumber}: ${changeTitle}\nLogged to ${changesPath}\n`,
+    `Reopened ${state.specId} (${basename(specDir)}) in phase SPEC for Change #${changeNumber} [${changeTypeLabel}]: ${changeTitle}\nLogged to ${changesPath}\n`,
   );
 }
 

@@ -5,7 +5,13 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 
 import { matchesPathPatterns } from "./glob.mjs";
 import { formatLanguagesLabel, resolveLanguageExtensions } from "./presets.mjs";
-import { getEffectiveVerifyCommands, resolveProfile, resolveSpecType } from "./profiles.mjs";
+import {
+  getEffectiveVerifyCommands,
+  normalizeWorkItemType,
+  resolveProfile,
+  resolveSpecType,
+  workItemTypeLabel,
+} from "./profiles.mjs";
 import { runDiscoveryScanners } from "./scanners.mjs";
 import { parseCucumberJsonResults, parseTestResults } from "./test-results.mjs";
 
@@ -1910,11 +1916,35 @@ export function parseTasksFile(specDir) {
     }
     const done = match[1].toLowerCase() === "x";
     const text = match[2].trim();
-    const idMatch = text.match(/^\*\*(T\d+)(?:\s*\[([^\]]+)\])?\*\*:\s*(.+)$/);
+    const idMatch = text.match(/^\*\*(T\d+)((?:\s*\[[^\]]+\])*)\*\*:\s*(.+)$/);
+    const bracketValues = idMatch
+      ? [...idMatch[2].matchAll(/\[([^\]]+)\]/g)].map((entry) => entry[1].trim()).filter(Boolean)
+      : [];
+    // Task syntax: `**T1 [Bug fix] [API]**: title`. Legacy tasks have one `[Area]` tag only.
+    let type = "task";
+    let tag = "";
+    if (bracketValues.length >= 2) {
+      const parsedType = normalizeWorkItemType(bracketValues[0]);
+      if (parsedType) {
+        type = parsedType;
+        tag = bracketValues.slice(1).join(" / ");
+      } else {
+        tag = bracketValues.join(" / ");
+      }
+    } else if (bracketValues.length === 1) {
+      const parsedType = normalizeWorkItemType(bracketValues[0]);
+      if (parsedType) {
+        type = parsedType;
+      } else {
+        tag = bracketValues[0];
+      }
+    }
     const idx = items.length + 1;
     const item = {
       id: idMatch ? idMatch[1] : `T${idx}`,
-      tag: idMatch?.[2]?.trim() || "",
+      type,
+      typeLabel: workItemTypeLabel(type),
+      tag,
       title: idMatch ? idMatch[3].trim() : text,
       done,
       line: i + 1,
@@ -1960,11 +1990,15 @@ export function setTaskDone(specDir, taskId, done) {
   return { ...target, done: Boolean(done) };
 }
 
-export function appendTask(specDir, { tag = "", title }) {
+export function appendTask(specDir, { tag = "", type = "task", title }) {
   const tasksPath = join(specDir, "tasks.md");
   const cleanTitle = String(title || "").trim();
   if (!cleanTitle) {
     throw new Error("Task title is required.");
+  }
+  const normalizedType = normalizeWorkItemType(type, "task");
+  if (!normalizedType) {
+    throw new Error(`Unsupported task type \"${type}\". Valid values: feature, task, bugfix, hotfix, refactor, spike, chore, docs`);
   }
   const parsed = parseTasksFile(specDir);
   let maxNum = 0;
@@ -1975,11 +2009,16 @@ export function appendTask(specDir, { tag = "", title }) {
     }
   }
   const nextId = `T${maxNum + 1}`;
-  const label = tag ? `**${nextId} [${tag.trim()}]**: ${cleanTitle}` : `**${nextId}**: ${cleanTitle}`;
+  const typeLabel = workItemTypeLabel(normalizedType);
+  const parts = [`[${typeLabel}]`];
+  if (tag.trim()) {
+    parts.push(`[${tag.trim()}]`);
+  }
+  const label = `**${nextId} ${parts.join(" ")}**: ${cleanTitle}`;
   const line = `- [ ] ${label}`;
   const existing = existsSync(tasksPath) ? readFileSync(tasksPath, "utf8").trimEnd() : "# Tasks\n";
   writeFileSync(tasksPath, `${existing}\n${line}\n`, "utf8");
-  return { id: nextId, tag: tag.trim(), title: cleanTitle, done: false };
+  return { id: nextId, type: normalizedType, typeLabel, tag: tag.trim(), title: cleanTitle, done: false };
 }
 
 function listFilesShallow(dirPath) {

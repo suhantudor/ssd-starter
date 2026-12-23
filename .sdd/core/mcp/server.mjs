@@ -181,6 +181,11 @@ const TOOLS = [
         spec: { type: "string", description: "Optional spec ID." },
         task_id: { type: "string", description: "Task ID (e.g. T1) for start/done." },
         title: { type: "string", description: "Task title for add." },
+        type: {
+          type: "string",
+          enum: ["feature", "task", "bugfix", "hotfix", "refactor", "spike", "chore", "docs"],
+          description: "Task classification for add.",
+        },
         tag: { type: "string", description: "Optional tag (e.g. API, UI) for add." },
         dir: { type: "string", description: "Optional target workspace directory." },
       },
@@ -204,6 +209,11 @@ const TOOLS = [
         },
         title: { type: "string", description: "Change title when action=change." },
         reason: { type: "string", description: "Change reason when action=change." },
+        type: {
+          type: "string",
+          enum: ["feature", "task", "bugfix", "hotfix", "refactor", "spike", "chore", "docs"],
+          description: "Change classification when action=change.",
+        },
         run_checks: { type: "boolean", description: "Run conventions.verifyCommands for verify/phase DONE." },
         all: { type: "boolean", description: "Verify all specs when action=verify." },
         dir: { type: "string", description: "Optional target workspace directory." },
@@ -394,6 +404,7 @@ function buildCliArgs(toolName, args = {}) {
       const action = String(args.action || "list");
       const cli = ["task", action];
       if (action === "add") {
+        if (args.type) cli.push("--type", String(args.type));
         if (args.tag) cli.push("--tag", String(args.tag));
         if (args.title) cli.push(String(args.title));
       } else if (action === "start" || action === "done") {
@@ -414,6 +425,7 @@ function buildCliArgs(toolName, args = {}) {
         if (args.spec) cli.push(String(args.spec));
         if (args.title) cli.push("--title", String(args.title));
         if (args.reason) cli.push("--reason", String(args.reason));
+        if (args.type) cli.push("--type", String(args.type));
       } else if (args.spec) {
         cli.push("--spec", String(args.spec));
       }

@@ -68,6 +68,60 @@ export const SPEC_TYPES = {
 
 export const VALID_SPEC_TYPES = Object.keys(SPEC_TYPES);
 
+/** Classification labels for tasks (`tasks.md`) and follow-up changes (`changes.md`). */
+export const WORK_ITEM_TYPES = {
+  feature: { label: "Feature" },
+  task: { label: "Task" },
+  bugfix: { label: "Bug fix" },
+  hotfix: { label: "Hotfix" },
+  refactor: { label: "Refactor" },
+  spike: { label: "Spike" },
+  chore: { label: "Chore" },
+  docs: { label: "Docs" },
+};
+
+export const VALID_WORK_ITEM_TYPES = Object.keys(WORK_ITEM_TYPES);
+
+const WORK_ITEM_TYPE_ALIASES = {
+  feat: "feature",
+  features: "feature",
+  task: "task",
+  tasks: "task",
+  bug: "bugfix",
+  bugs: "bugfix",
+  fix: "bugfix",
+  "bug-fix": "bugfix",
+  "bug fix": "bugfix",
+  bugfix: "bugfix",
+  bugfixes: "bugfix",
+  hotfix: "hotfix",
+  refactor: "refactor",
+  refactoring: "refactor",
+  spike: "spike",
+  chore: "chore",
+  chores: "chore",
+  doc: "docs",
+  docs: "docs",
+  documentation: "docs",
+};
+
+/** Normalize a work-item type label (accepts aliases like `bug fix` / `bugfix`). */
+export function normalizeWorkItemType(raw, fallback = "" ) {
+  const value = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_]+/g, "-");
+  if (!value) {
+    return fallback;
+  }
+  return WORK_ITEM_TYPE_ALIASES[value] || WORK_ITEM_TYPE_ALIASES[value.replace(/-/g, " ")] || "";
+}
+
+export function workItemTypeLabel(type, fallback = "Task") {
+  const normalized = normalizeWorkItemType(type);
+  return normalized ? WORK_ITEM_TYPES[normalized].label : fallback;
+}
+
 export function resolveProfile(config) {
   const name = String(config?.profile || "standard").trim().toLowerCase();
   return PROFILE_PRESETS[name] || PROFILE_PRESETS.standard;

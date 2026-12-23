@@ -93,12 +93,13 @@ export const COMMAND_GROUPS = [
         summary: "Track atomic tasks inside a spec's tasks.md and attribute token spend to the active task.",
         subcommands: [
           "list [--spec <ID>] [--json]",
-          "add [--tag <TAG>] <title>",
+          "add [--type task|bugfix|feature|hotfix|refactor|spike|chore|docs] [--tag <TAG>] <title>",
           "start <T#> [--spec <ID>] [--conversation <id>]",
           "done [<T#>] [--spec <ID>]",
         ],
         examples: [
-          'node .sdd/core/scripts/sdd.mjs task add --tag API "Add checkout route"',
+          'node .sdd/core/scripts/sdd.mjs task add --type task --tag API "Add checkout route"',
+          'node .sdd/core/scripts/sdd.mjs task add --type bugfix --tag UI "Fix workspace symbol leak"',
           "node .sdd/core/scripts/sdd.mjs task start T1",
           "node .sdd/core/scripts/sdd.mjs task done T1",
         ],
@@ -111,9 +112,12 @@ export const COMMAND_GROUPS = [
       {
         name: "change",
         runner: "sdd change",
-        usage: 'sdd change <ID-or-dir> --title "<summary>" [--reason "..."]',
-        summary: "Reopen a DONE spec into SPEC, append a numbered entry to changes.md, and preserve previousApprovedHash.",
-        examples: ['node .sdd/core/scripts/sdd.mjs change APP-001 --title "Add refund flow"'],
+        usage: 'sdd change <ID-or-dir> --title "<summary>" [--reason "..."] [--type task|bugfix|feature|hotfix|refactor|spike|chore|docs]',
+        summary: "Reopen a DONE spec into SPEC, append a numbered entry with a type to changes.md, and preserve previousApprovedHash.",
+        examples: [
+          'node .sdd/core/scripts/sdd.mjs change APP-001 --title "Add refund flow"',
+          'node .sdd/core/scripts/sdd.mjs change APP-001 --type bugfix --title "Fix currency rounding"',
+        ],
       },
       {
         name: "approve",
