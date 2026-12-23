@@ -28,15 +28,16 @@ node .sdd/core/scripts/sdd.mjs commands --json
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/`, register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
 | `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
 | `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print the core upgrade command. |
-| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `COMMANDS.md`, and spec drift. |
+| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, workflows, plugins, `COMMANDS.md`, and spec drift. |
 
 **Key flags (`init`)**:
 - `--lang <list>` — comma-separated languages (`ts,js,go,python,rust,java,csharp,ruby`)
 - `--adapter <name>` — BDD adapter (`playwright-bdd | vitest-cucumber | pytest-bdd | godog | none`)
 - `--prefix <PREFIX>` — project ID prefix for Specs (e.g., `APP`, `GK`, `CC`)
+- `--plugins <list>` — comma-separated opt-in core plugins to enable on init (e.g., `sdd-security,sdd-docs`)
 - `--mode advisory|strict` — guard mode for protected paths (default: `advisory`)
 - `--discover` — run `sdd discover --scan` immediately after setup
 - `-i, --interactive` — guided 3-question setup using detected defaults
@@ -172,7 +173,33 @@ node .sdd/core/scripts/sdd.mjs budget reset-adhoc
 
 ---
 
-## 7. Help & Introspection
+## 7. Extensions & Orchestration
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `plugin list` | `sdd plugin list [--json]` | List bundled core plugins (`.sdd/core/plugins/`) and project plugins (`.sdd/project/plugins/`) with capabilities and enabled state. |
+| `plugin create` | `sdd plugin create <name> [--description "..."] [--with-hooks] [--with-mcp] [--with-skill] [--with-agent] [--force]` | Scaffold a project-owned plugin under `.sdd/project/plugins/<name>/` and sync `.agent/plugins.json`. |
+| `plugin enable` | `sdd plugin enable <name>` | Enable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
+| `plugin disable` | `sdd plugin disable <name>` | Disable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
+| `plugin sync` | `sdd plugin sync [--json]` | Rebuild managed entries in `.agent/plugins.json` while preserving unrelated user entries. |
+| `workflow list` | `sdd workflow list [--json]` | List portable declarative workflows in `.sdd/core/workflows/` and `.sdd/project/workflows/`. |
+| `workflow show` | `sdd workflow show <name> [--json]` | Show workflow runbook path, description, mode, and declarative steps. |
+| `workflow run` | `sdd workflow run <name> [--spec <ID>] [--run-checks] [--dry-run] [--json]` | Execute deterministic `command` steps via Node.js and emit structured `agent`/`gate` steps for any agent or CI runner. |
+
+**Examples**:
+
+```bash
+node .sdd/core/scripts/sdd.mjs plugin list
+node .sdd/core/scripts/sdd.mjs plugin enable sdd-security
+node .sdd/core/scripts/sdd.mjs plugin create team-pack --with-hooks --with-mcp
+node .sdd/core/scripts/sdd.mjs workflow list
+node .sdd/core/scripts/sdd.mjs workflow show multi-angle-review --json
+node .sdd/core/scripts/sdd.mjs workflow run multi-angle-review --spec APP-001 --dry-run --json
+```
+
+---
+
+## 8. Help & Introspection
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
@@ -189,12 +216,13 @@ node .sdd/core/scripts/sdd.mjs commands --json
 
 ---
 
-## 8. Standalone Scripts in `.sdd/core/scripts/`
+## 9. Standalone Scripts & MCP Server in `.sdd/core/`
 
 | Script | Syntax | Purpose |
 | :--- | :--- | :--- |
+| `mcp/server.mjs` | `node .sdd/core/mcp/server.mjs` | Zero-dependency stdio MCP server exposing `sdd_*` tools and `sdd://` resources (configured in `.sdd/core/mcp_config.json`). |
 | `ci-check.mjs` | `node .sdd/core/scripts/ci-check.mjs [--allow-active] [--max-budget <usd>] [--require-verified] [--min-coverage <pct>]` | CI gate validating active state, drift, Clarify Gate, tags, verification, and coverage. |
-| `expense-tracker.mjs` | `node .sdd/core/scripts/expense-tracker.mjs --transcript <file.jsonl> --spec <ID-or-path> [--task <T#>]` | Manual/offline transcript cost calculation for a spec. |
+| `expense-tracker.mjs` | `node .sdd/core/scripts/expense-tracker.mjs --transcript <file.jsonl> --spec <ID-or-path> [--task <T#>]` | Manual/offline transcript cost calculation for a spec (shim forwarding to `hooks/expense-tracker.mjs`). |
 
 **Examples**:
 

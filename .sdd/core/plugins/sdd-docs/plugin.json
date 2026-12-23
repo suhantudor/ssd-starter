@@ -1,0 +1,7 @@
+{
+  "name": "sdd-docs",
+  "displayName": "SDD Docs & ADR Pack",
+  "version": "1.0.0",
+  "disabled": true,
+  "description": "Opt-in documentation and Architecture Decision Record (ADR) rules and skill for SDD repositories."
+}

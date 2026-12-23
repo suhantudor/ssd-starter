@@ -2,7 +2,9 @@
   "entries": [
     {
       "path": ".sdd",
-      "include_only": ["core"]
+      "include_only": [
+        "core"
+      ]
     }
   ]
 }

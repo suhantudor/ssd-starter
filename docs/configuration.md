@@ -15,6 +15,10 @@
   "focus": {
     "requireConfirmation": true
   },
+  "plugins": {
+    "coreEnabled": [],
+    "projectDisabled": []
+  },
   "guard": {
     "mode": "advisory",
     "protectedPaths": ["src/"],

@@ -1,10 +1,12 @@
 # Guardrails, Hooks & Expense Engine
 
-Three hooks run automatically via `.sdd/core/hooks.json`:
+Five hooks run automatically via `.sdd/core/hooks.json` (scripts organized under `.sdd/core/hooks/`, with legacy shims in `.sdd/core/scripts/`):
 
-1. **`phase-guard.mjs`** (`PreToolUse` on file write/edit tools)
-2. **`budget-gate.mjs`** (`PreInvocation`)
-3. **`expense-tracker.mjs`** (`PostInvocation` & `Stop`)
+1. **`hooks/session-start.mjs`** (`SessionStart`) — injects project summary, open/drifted specs, plugin count, and Free-Form reminder
+2. **`hooks/phase-guard.mjs`** (`PreToolUse` on file write/edit tools) — enforces advisory/strict checks & drift detection before edits
+3. **`hooks/post-tool-audit.mjs`** (`PostToolUse` on file write/edit tools) — detects post-edit drift on approved `spec.md`/`scenarios/*.feature` and logs edits to `.sdd/.cache/edit-audit.jsonl`
+4. **`hooks/budget-gate.mjs`** (`PreInvocation`) — emits advisories and enforces Task/Spec/Ad-hoc/Global budget caps
+5. **`hooks/expense-tracker.mjs`** (`PostInvocation` & `Stop`) — tracks transcript spend recursively into spec/task reports or `adhoc-expense.json`
 
 ## Agent-Managed Session Binding vs. Free-Form Mode
 

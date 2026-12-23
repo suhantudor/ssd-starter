@@ -1,6 +1,6 @@
 {
   "name": "sdd-kit",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "description": "Project-agnostic Spec-Driven Development kit with flat Specs/Tasks, agent-managed session binding, centralized budgets, brownfield discovery, executable Gherkin adapters, and CI gates.",
   "bin": {
@@ -25,6 +25,8 @@
     "sdd:discover": "node .sdd/core/scripts/sdd.mjs discover",
     "sdd:doctor": "node .sdd/core/scripts/sdd.mjs doctor",
     "sdd:context": "node .sdd/core/scripts/sdd.mjs context",
+    "sdd:plugins": "node .sdd/core/scripts/sdd.mjs plugin list",
+    "sdd:workflows": "node .sdd/core/scripts/sdd.mjs workflow list",
     "sdd:ci": "node .sdd/core/scripts/ci-check.mjs"
   }
 }

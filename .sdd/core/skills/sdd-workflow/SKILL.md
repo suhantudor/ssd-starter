@@ -31,3 +31,5 @@ npx github:suhantudor/ssd-starter upgrade-core
 - **Lifecycle**: `change`, `approve`, `phase <SPEC|SCENARIOS|TESTS|BUILD|VERIFY|DONE> [--run-checks]`, `status`, `audit`, `verify`, `pr-summary`
 - **Understanding**: `explain [ID|/route|file]`, `tree [--budget] [--tasks]`, `search <query>`, `context`, `coverage`, `dashboard`
 - **Budget**: `budget [show]`, `budget set <target> <usd>`, `budget report [ID|adhoc]`, `budget bypass <ID> <on|off>`, `budget reset-adhoc`
+- **Extensions & Orchestration**: `plugin list|create|enable|disable|sync`, `workflow list|show|run` (portable `workflow.json` + `WORKFLOW.md` workflows)
+- **MCP & Hooks**: Built-in stdio MCP server (`.sdd/core/mcp/server.mjs`, `sdd_*` tools + `sdd://` resources) and `SessionStart`/`PreToolUse`/`PostToolUse`/`PreInvocation`/`PostInvocation`/`Stop` hooks under `.sdd/core/hooks/`.

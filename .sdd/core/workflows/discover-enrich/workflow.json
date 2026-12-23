@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "name": "discover-enrich",
+  "description": "Collect brownfield discovery briefs, enrich specs with sdd-architect agents, refresh context-map.md, and audit each spec.",
+  "mode": "parallel",
+  "runbook": "WORKFLOW.md",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "spec": {
+        "type": "string",
+        "description": "Optional spec ID to enrich (omitted enriches all discovered briefs)."
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "collect-briefs",
+      "name": "Collect enrichment briefs",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs discover --enrich --json {{specFlag}}"
+    },
+    {
+      "id": "enrich-specs",
+      "name": "Enrich scaffolded specs",
+      "kind": "agent",
+      "role": "sdd-architect",
+      "routingPhase": "SPEC",
+      "readOnly": false,
+      "fanOutFrom": "collect-briefs",
+      "prompt": "Enrich each brownfield spec brief from collect-briefs {{specFlag}}. Inspect the listed source files, refine spec.md, tasks.md, and scenarios/*.feature with accurate contracts and tags (@<scope>, @<surface>, behavior tags, @spec:<ID>), and mark ambiguities with [NEEDS CLARIFICATION: ...]. Do not edit application source files.",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "spec_id": { "type": "string" },
+          "status": { "type": "string" },
+          "summary": { "type": "string" },
+          "updated_files": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["spec_id", "status", "summary"]
+      }
+    },
+    {
+      "id": "refresh-context",
+      "name": "Refresh context map",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs context"
+    },
+    {
+      "id": "audit-specs",
+      "name": "Audit enriched specs",
+      "kind": "command",
+      "optional": true,
+      "command": "node .sdd/core/scripts/sdd.mjs audit {{specFlag}}"
+    }
+  ]
+}

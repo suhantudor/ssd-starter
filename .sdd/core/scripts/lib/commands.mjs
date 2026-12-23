@@ -6,7 +6,7 @@ export const COMMAND_GROUPS = [
         name: "init",
         runner: "npx github:suhantudor/ssd-starter init",
         usage:
-          "npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--mode advisory|strict] [--discover] [--no-pkg-script] [--interactive] [--force]",
+          "npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory|strict] [--discover] [--no-pkg-script] [--interactive] [--force]",
         summary:
           'Install sdd-kit into a repository, auto-detect stack/adapter/prefix, scaffold .sdd/, and add "sdd" to package.json.',
         examples: [
@@ -33,7 +33,7 @@ export const COMMAND_GROUPS = [
         name: "doctor",
         runner: "sdd doctor",
         usage: "sdd doctor [--json]",
-        summary: "Validate config.json, budget.json, constitution.md, plugins.json, hooks.json, and spec drift.",
+        summary: "Validate config.json, budget.json, constitution.md, plugins.json, hooks.json, mcp_config.json, workflows, plugins, and spec drift.",
         examples: ["node .sdd/core/scripts/sdd.mjs doctor"],
       },
     ],
@@ -224,6 +224,45 @@ export const COMMAND_GROUPS = [
     ],
   },
   {
+    title: "Extensions & Orchestration",
+    commands: [
+      {
+        name: "plugin",
+        runner: "sdd plugin",
+        usage: "sdd plugin <list|create|enable|disable|sync> [...]",
+        summary: "Manage optional core plugins (.sdd/core/plugins/) and project-owned plugins (.sdd/project/plugins/).",
+        subcommands: [
+          "list [--json]",
+          'create <name> [--description "..."] [--with-hooks] [--with-mcp] [--with-skill] [--with-agent] [--force]',
+          "enable <name>",
+          "disable <name>",
+          "sync",
+        ],
+        examples: [
+          "node .sdd/core/scripts/sdd.mjs plugin list",
+          "node .sdd/core/scripts/sdd.mjs plugin enable sdd-security",
+          "node .sdd/core/scripts/sdd.mjs plugin create team-pack --with-hooks --with-mcp",
+        ],
+      },
+      {
+        name: "workflow",
+        runner: "sdd workflow",
+        usage: "sdd workflow <list|show|run> [name] [--spec <ID>] [--run-checks] [--dry-run] [--json]",
+        summary: "List, inspect, or run portable declarative workflows under .sdd/core/workflows/ and .sdd/project/workflows/.",
+        subcommands: [
+          "list [--json]",
+          "show <name> [--json]",
+          "run <name> [--spec <ID>] [--run-checks] [--dry-run] [--json]",
+        ],
+        examples: [
+          "node .sdd/core/scripts/sdd.mjs workflow list",
+          "node .sdd/core/scripts/sdd.mjs workflow show multi-angle-review --json",
+          "node .sdd/core/scripts/sdd.mjs workflow run multi-angle-review --spec APP-001 --dry-run --json",
+        ],
+      },
+    ],
+  },
+  {
     title: "Help & Introspection",
     commands: [
       {
@@ -257,7 +296,7 @@ export function listCommandNames() {
 
 export function formatHelpOverview() {
   const lines = [
-    "sdd-kit CLI — Spec-Driven Development for Antigravity",
+    "sdd-kit CLI — Spec-Driven Development",
     "",
     "Usage:",
     "  node .sdd/core/scripts/sdd.mjs <command> [args] [flags]",

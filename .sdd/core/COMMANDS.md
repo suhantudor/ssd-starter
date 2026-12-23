@@ -18,10 +18,10 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/`, register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory\|strict] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, and add `"sdd"` script to `package.json`. |
 | `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
 | `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print core upgrade command. |
-| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, and spec drift. |
+| `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, workflows, plugins, and spec drift. |
 
 ## 2. Brownfield Discovery
 
@@ -75,18 +75,32 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | `budget bypass` | `sdd budget bypass <SPEC-ID> <on\|off>` | Toggle `hardCapBypass` for a spec. |
 | `budget reset-adhoc` | `sdd budget reset-adhoc` | Reset `.sdd/.cache/adhoc-expense.json`. |
 
-## 7. Help & Introspection
+## 7. Extensions & Orchestration
+
+| Command | Syntax | Description |
+| :--- | :--- | :--- |
+| `plugin list` | `sdd plugin list [--json]` | List bundled core plugins (`.sdd/core/plugins/`) and project plugins (`.sdd/project/plugins/`) with capabilities and enabled state. |
+| `plugin create` | `sdd plugin create <name> [--description "..."] [--with-hooks] [--with-mcp] [--with-skill] [--with-agent] [--force]` | Scaffold a project-owned plugin under `.sdd/project/plugins/<name>/` and sync `.agent/plugins.json`. |
+| `plugin enable` | `sdd plugin enable <name>` | Enable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
+| `plugin disable` | `sdd plugin disable <name>` | Disable a core or project plugin in `config.json` and sync `.agent/plugins.json`. |
+| `plugin sync` | `sdd plugin sync [--json]` | Rebuild managed entries in `.agent/plugins.json` while preserving unrelated user entries. |
+| `workflow list` | `sdd workflow list [--json]` | List portable declarative workflows in `.sdd/core/workflows/` and `.sdd/project/workflows/`. |
+| `workflow show` | `sdd workflow show <name> [--json]` | Show workflow runbook path, description, mode, and declarative steps. |
+| `workflow run` | `sdd workflow run <name> [--spec <ID>] [--run-checks] [--dry-run] [--json]` | Execute deterministic `command` steps via Node.js and emit structured `agent`/`gate` steps for any agent or CI runner. |
+
+## 8. Help & Introspection
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
 | `help` | `sdd help [command]` | Show all commands or detailed help/examples for one command. |
 | `commands` | `sdd commands [--json]` | Output the full command catalog as text or JSON. |
 
-## 8. Standalone Scripts in `.sdd/core/scripts/`
+## 9. Standalone Scripts & MCP Server in `.sdd/core/`
 
 | Script | Syntax | Purpose |
 | :--- | :--- | :--- |
+| `mcp/server.mjs` | `node .sdd/core/mcp/server.mjs` | Zero-dependency stdio MCP server exposing `sdd_*` tools and `sdd://` resources (configured in `.sdd/core/mcp_config.json`). |
 | `ci-check.mjs` | `node .sdd/core/scripts/ci-check.mjs [--allow-active] [--max-budget <usd>] [--require-verified] [--min-coverage <pct>]` | CI gate validating active state, drift, Clarify Gate, tags, verification, and coverage. |
-| `expense-tracker.mjs` | `node .sdd/core/scripts/expense-tracker.mjs --transcript <file.jsonl> --spec <ID-or-path> [--task <T#>]` | Manual/offline transcript cost calculation for a spec. |
+| `expense-tracker.mjs` | `node .sdd/core/scripts/expense-tracker.mjs --transcript <file.jsonl> --spec <ID-or-path> [--task <T#>]` | Manual/offline transcript cost calculation for a spec (shim forwarding to `hooks/expense-tracker.mjs`). |
 
 > Note: Per-conversation session binding (`.sdd/.cache/focus.json`) is managed automatically by the agent and hooks after confirming spec relevance in chat — it is not a user-facing CLI workflow.

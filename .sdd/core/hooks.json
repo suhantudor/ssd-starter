@@ -1,4 +1,13 @@
 {
+  "sdd-kit-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/session-start.mjs",
+        "timeout": 10
+      }
+    ]
+  },
   "sdd-kit-phase-guard": {
     "PreToolUse": [
       {
@@ -6,7 +15,21 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./scripts/phase-guard.mjs",
+            "command": "node ./hooks/phase-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "sdd-kit-post-tool-audit": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/post-tool-audit.mjs",
             "timeout": 10
           }
         ]
@@ -17,7 +40,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/budget-gate.mjs",
+        "command": "node ./hooks/budget-gate.mjs",
         "timeout": 10
       }
     ]
@@ -26,14 +49,14 @@
     "PostInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/expense-tracker.mjs",
+        "command": "node ./hooks/expense-tracker.mjs",
         "timeout": 15
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "node ./scripts/expense-tracker.mjs",
+        "command": "node ./hooks/expense-tracker.mjs",
         "timeout": 15
       }
     ]

@@ -1,7 +1,8 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
+import { syncPluginsJson } from "../scripts/lib/plugins-cli.mjs";
 import {
   detectLanguages,
   formatLanguagesLabel,
@@ -20,6 +21,42 @@ import {
 const CORE_SOURCE_DIR = resolve(import.meta.dirname, "..");
 const VALID_ADAPTERS = ["playwright-bdd", "vitest-cucumber", "pytest-bdd", "godog", "none"];
 
+function listAvailableCorePlugins() {
+  const pluginsDir = join(CORE_SOURCE_DIR, "plugins");
+  if (!existsSync(pluginsDir)) {
+    return [];
+  }
+  return readdirSync(pluginsDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(pluginsDir, d.name, "plugin.json")))
+    .map((d) => d.name)
+    .sort();
+}
+
+function parsePluginsFlag(raw) {
+  if (!raw || typeof raw !== "string") {
+    return [];
+  }
+  const requested = Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((p) => p.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  );
+  if (requested.length === 0) {
+    return [];
+  }
+  const available = listAvailableCorePlugins();
+  const invalid = requested.filter((name) => !available.includes(name));
+  if (invalid.length > 0) {
+    throw new Error(
+      `Unsupported core plugin(s): ${invalid.join(", ")}. Available: ${available.join(", ") || "(none)"}`,
+    );
+  }
+  return requested;
+}
+
 function printHelp() {
   process.stdout.write(`Usage: node .sdd/core/installer/init.mjs [options]
 
@@ -32,6 +69,7 @@ Options:
   --protected <paths>     Comma-separated protected path prefixes
   --project-name <name>   Override projectName in .sdd/project/config.json
   --prefix <PREFIX>       Project ID prefix for Specs (e.g., GK, CC, APP)
+  --plugins <list>        Comma-separated core plugins to enable (e.g., sdd-security,sdd-docs)
   --discover              Run \`sdd discover --scan\` immediately after setup
   --no-pkg-script         Do not add "sdd" script to target package.json
   -i, --interactive       3-question guided setup using detected defaults
@@ -54,6 +92,7 @@ function parseArgs(argv) {
     adapter: null,
     projectName: null,
     prefix: null,
+    pluginsRaw: null,
     discover: false,
     noPkgScript: false,
     mode: "advisory",
@@ -81,6 +120,9 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === "--prefix" && argv[i + 1]) {
       options.prefix = argv[i + 1].trim().toUpperCase();
+      i += 1;
+    } else if (token === "--plugins" && argv[i + 1]) {
+      options.pluginsRaw = argv[i + 1];
       i += 1;
     } else if (token === "--discover") {
       options.discover = true;
@@ -201,33 +243,7 @@ function installCoreEngine(repoDir, { refresh }) {
 }
 
 function registerPluginEntry(repoDir) {
-  const pluginsJsonPath = join(repoDir, ".agent", "plugins.json");
-  const existing = readJsonSafe(pluginsJsonPath, { entries: [] });
-  const existingEntries = Array.isArray(existing.entries) ? existing.entries : [];
-
-  const filteredEntries = existingEntries.filter(
-    (entry) =>
-      !(
-        entry?.path === "~/.sdd-plugins" &&
-        Array.isArray(entry.include_only) &&
-        entry.include_only.includes("sdd-kit")
-      ),
-  );
-
-  const alreadyRegistered = filteredEntries.some(
-    (entry) =>
-      entry?.path === ".sdd" &&
-      Array.isArray(entry.include_only) &&
-      entry.include_only.includes("core"),
-  );
-
-  const entries = alreadyRegistered
-    ? filteredEntries
-    : [...filteredEntries, { path: ".sdd", include_only: ["core"] }];
-
-  if (!alreadyRegistered || filteredEntries.length !== existingEntries.length || !existsSync(pluginsJsonPath)) {
-    writeJsonSafe(pluginsJsonPath, { ...existing, entries });
-  }
+  syncPluginsJson(repoDir);
 }
 
 function uniqueItems(items) {
@@ -326,12 +342,18 @@ async function main() {
     throw new Error(`Unsupported adapter "${adapter}". Valid values: ${VALID_ADAPTERS.join(", ")}`);
   }
 
+  const coreEnabled = parsePluginsFlag(opts.pluginsRaw);
+
   installCoreEngine(repoDir, { refresh: opts.force });
-  registerPluginEntry(repoDir);
 
   const sddDir = join(repoDir, ".sdd");
   const projectDir = join(sddDir, "project");
   mkdirSync(join(projectDir, "specs"), { recursive: true });
+  mkdirSync(join(projectDir, "plugins"), { recursive: true });
+  const pluginsGitkeep = join(projectDir, "plugins", ".gitkeep");
+  if (!existsSync(pluginsGitkeep)) {
+    writeFileSync(pluginsGitkeep, "", "utf8");
+  }
 
   const idPrefix = opts.prefix || deriveIdPrefix(projectName);
 
@@ -370,6 +392,10 @@ async function main() {
       ledgerFile: ".sdd/project/ledger.csv",
       focus: {
         requireConfirmation: true,
+      },
+      plugins: {
+        coreEnabled,
+        projectDisabled: [],
       },
       guard: {
         mode,
@@ -433,6 +459,8 @@ async function main() {
       }
     }
   }
+
+  registerPluginEntry(repoDir);
 
   if (adapter !== "none") {
     const templateAdapterDir = join(CORE_SOURCE_DIR, "installer", "adapters", adapter);

@@ -6,6 +6,8 @@ import { runBudget } from "./lib/budget-cli.mjs";
 import { COMMAND_GROUPS, formatCommandHelp, formatHelpOverview, listCommandNames } from "./lib/commands.mjs";
 import { runDiscover } from "./lib/discover.mjs";
 import { runExplain } from "./lib/explain.mjs";
+import { discoverPlugins, runPluginCli } from "./lib/plugins-cli.mjs";
+import { discoverWorkflows, runWorkflowCli } from "./lib/workflows-cli.mjs";
 import {
   appendTask,
   buildContextMap,
@@ -429,8 +431,78 @@ function cmdDoctor(workspaceDir, config, flags) {
   );
   check("budget.json", existsSync(resolveBudgetFilePath(workspaceDir, config)), resolveBudgetFilePath(workspaceDir, config));
   check("constitution.md", existsSync(join(workspaceDir, ".sdd", "project", "constitution.md")), "Project constitution");
-  check("plugins.json", existsSync(join(workspaceDir, ".agent", "plugins.json")), "Antigravity plugin registration");
+  check("plugins.json", existsSync(join(workspaceDir, ".agent", "plugins.json")), "Plugin registration manifest");
   check("core/hooks.json", existsSync(join(workspaceDir, ".sdd", "core", "hooks.json")), "Lifecycle hooks manifest");
+
+  const coreDir = join(workspaceDir, ".sdd", "core");
+  const hooksManifest = readJsonSafe(join(coreDir, "hooks.json"), null);
+  const hookScripts = [];
+  if (hooksManifest && typeof hooksManifest === "object") {
+    for (const def of Object.values(hooksManifest)) {
+      if (!def || typeof def !== "object") continue;
+      for (const [event, items] of Object.entries(def)) {
+        if (event === "enabled" || !Array.isArray(items)) continue;
+        for (const item of items) {
+          const handlers = Array.isArray(item?.hooks) ? item.hooks : [item];
+          for (const h of handlers) {
+            const m = /node\s+(\S+)/.exec(String(h?.command || ""));
+            if (m) hookScripts.push(m[1]);
+          }
+        }
+      }
+    }
+  }
+  const missingHooks = hookScripts.filter((rel) => !existsSync(resolve(coreDir, rel)));
+  check(
+    "core/hooks",
+    hookScripts.length > 0 && missingHooks.length === 0,
+    missingHooks.length === 0
+      ? `${hookScripts.length} hook handler(s) verified`
+      : `Missing hook script(s): ${missingHooks.join(", ")}`,
+  );
+
+  check("core/mcp_config.json", existsSync(join(coreDir, "mcp_config.json")), "MCP server manifest");
+  check("core/mcp/server.mjs", existsSync(join(coreDir, "mcp", "server.mjs")), "Built-in stdio MCP server");
+
+  const workflows = discoverWorkflows(workspaceDir);
+  const invalidWorkflows = workflows.filter((w) => !w.valid);
+  check(
+    "core/workflows",
+    workflows.length > 0 && invalidWorkflows.length === 0,
+    invalidWorkflows.length === 0
+      ? `${workflows.length} portable workflow(s) verified`
+      : `Invalid workflow(s): ${invalidWorkflows.map((w) => w.name).join(", ")}`,
+  );
+
+  const pluginsJson = readJsonSafe(join(workspaceDir, ".agent", "plugins.json"), { entries: [] });
+  const pluginEntries = Array.isArray(pluginsJson?.entries) ? pluginsJson.entries : [];
+  const missingEntryPaths = pluginEntries.filter((entry) => {
+    const p = String(entry?.path || "");
+    if (!p || p.startsWith("~")) return false;
+    const base = resolve(workspaceDir, p);
+    if (!existsSync(base)) return true;
+    if (Array.isArray(entry.include_only)) {
+      return entry.include_only.some((item) => !existsSync(join(base, item)));
+    }
+    return false;
+  });
+  const discoveredPlugins = discoverPlugins(workspaceDir, config);
+  const enabledCore = discoveredPlugins.filter((p) => p.scope === "core" && p.enabled).map((p) => p.dirName);
+  const enabledProject = discoveredPlugins.filter((p) => p.scope === "project" && p.enabled).map((p) => p.dirName);
+  const registeredCore = pluginEntries.find((e) => e?.path === ".sdd/core/plugins")?.include_only || [];
+  const registeredProject = pluginEntries.find((e) => e?.path === ".sdd/project/plugins")?.include_only || [];
+  const coreSynced = JSON.stringify([...enabledCore].sort()) === JSON.stringify([...registeredCore].sort());
+  const projectSynced = JSON.stringify([...enabledProject].sort()) === JSON.stringify([...registeredProject].sort());
+  check(
+    "plugins",
+    missingEntryPaths.length === 0 && coreSynced && projectSynced,
+    missingEntryPaths.length > 0
+      ? `Missing registered plugin path(s): ${missingEntryPaths.map((e) => e.path).join(", ")}`
+      : !coreSynced || !projectSynced
+        ? "Plugin registration out of sync (run `sdd plugin sync`)"
+        : `${enabledCore.length} core, ${enabledProject.length} project enabled (${discoveredPlugins.length} discovered)`,
+  );
+
   check("core/COMMANDS.md", existsSync(join(workspaceDir, ".sdd", "core", "COMMANDS.md")), "Offline command reference");
 
   const specs = listAllSpecs(workspaceDir, config);
@@ -969,6 +1041,14 @@ function main() {
       break;
     case "context":
       cmdContext(workspaceDir, config, flags);
+      break;
+    case "plugin":
+    case "plugins":
+      runPluginCli(workspaceDir, config, args, flags);
+      break;
+    case "workflow":
+    case "workflows":
+      runWorkflowCli(workspaceDir, config, args, flags);
       break;
     default:
       throw new Error(`Unknown command "${command}". Available: ${listCommandNames().join(", ")}`);

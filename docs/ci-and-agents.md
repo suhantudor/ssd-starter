@@ -18,6 +18,23 @@ Validates all specs under `.sdd/project/specs/` for active state, SHA-256 drift,
 
 - `sdd-workflow`, `sdd-discover`, `gherkin-bdd`, `expense-reporting`
 
+## MCP Server (`.sdd/core/mcp/`)
+
+- `.sdd/core/mcp_config.json` registers the zero-dependency stdio MCP server at `.sdd/core/mcp/server.mjs` exposing `sdd_*` tools and `sdd://` resources.
+
+## Portable Workflows (`.sdd/core/workflows/`)
+
+- `discover-enrich` — Collect `sdd discover --enrich` briefs, enrich specs with `sdd-architect`, refresh `context-map.md`, and audit
+- `multi-angle-review` — Gather context, run parallel read-only Constitution/Security, Spec/Scenario Parity, and QA reviews, and aggregate a verdict
+- `spec-verify-pipeline` — Staged Static Audit → QA Verification → Reviewer Gate → `sdd verify` snapshot + PR summary
+
+List, inspect, and execute deterministic steps via `node .sdd/core/scripts/sdd.mjs workflow list | show <name> | run <name> [--spec <ID>] [--dry-run] [--json]`.
+
+## Extensible Plugins (`.sdd/core/plugins/` & `.sdd/project/plugins/`)
+
+- Opt-in bundled core packs: `sdd-security` (rules, audit skill, `PreToolUse` secret guard) and `sdd-docs` (docs/ADR rules and skill).
+- Project-owned plugins under `.sdd/project/plugins/` survive `upgrade-core` and are managed via `sdd plugin list|create|enable|disable|sync`.
+
 ## Self-Tests
 
 ```bash

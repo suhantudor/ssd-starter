@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -811,6 +811,498 @@ function testBudgetCalculationFixes() {
   }
 }
 
+function testExpandedHooks() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-expanded-hooks-"));
+  try {
+    // 1. Validate core hooks.json lists all 6 lifecycle events and scripts exist
+    const hooksCfg = JSON.parse(readFileSync(join(CORE_ROOT, "hooks.json"), "utf8"));
+    const eventsFound = new Set();
+    for (const def of Object.values(hooksCfg)) {
+      for (const [event, items] of Object.entries(def)) {
+        if (event === "enabled" || !Array.isArray(items)) continue;
+        eventsFound.add(event);
+        for (const item of items) {
+          const handlers = Array.isArray(item?.hooks) ? item.hooks : [item];
+          for (const h of handlers) {
+            const match = /node\s+(\S+)/.exec(String(h?.command || ""));
+            expectTrue(Boolean(match), `Hook command specifies node script: ${h?.command}`);
+            expectEqual(existsSync(resolve(CORE_ROOT, match[1])), true, `Hook script exists: ${match[1]}`);
+          }
+        }
+      }
+    }
+    for (const ev of ["SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop"]) {
+      expectEqual(eventsFound.has(ev), true, `hooks.json includes ${ev}`);
+    }
+
+    // 2. session-start.mjs no-op on uninitialized repo
+    const uninitStart = JSON.parse(
+      execFileSync("node", [join(CORE_ROOT, "hooks", "session-start.mjs")], {
+        cwd: CORE_ROOT,
+        input: JSON.stringify({ cwd: dir, workspacePaths: [dir], hookEventName: "SessionStart" }),
+        encoding: "utf8",
+      }).trim(),
+    );
+    expectEqual(uninitStart, { injectSteps: [] }, "SessionStart no-op on uninitialized repo");
+
+    // 3. post-tool-audit.mjs no-op on uninitialized repo
+    const uninitPost = JSON.parse(
+      execFileSync("node", [join(CORE_ROOT, "hooks", "post-tool-audit.mjs")], {
+        cwd: CORE_ROOT,
+        input: JSON.stringify({
+          cwd: dir,
+          workspacePaths: [dir],
+          hookEventName: "PostToolUse",
+          toolCall: { id: "u1", name: "write_file", args: { Path: "src/index.ts" } },
+        }),
+        encoding: "utf8",
+      }).trim(),
+    );
+    expectEqual(uninitPost, {}, "PostToolUse no-op on uninitialized repo");
+
+    // Initialize repo and test vendored hooks
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", dir, "--prefix", "HK"]);
+    const coreRoot = join(dir, ".sdd", "core");
+    const convId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const artDir = join(dir, "brain", convId);
+    mkdirSync(join(artDir, "scratch"), { recursive: true });
+
+    runCli("sdd.mjs", ["new", "HK-001", "hooks-demo", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["approve", "--dir", dir], dir, coreRoot);
+
+    const runCoreHook = (relScript, payload) =>
+      JSON.parse(
+        execFileSync("node", [join(coreRoot, relScript)], {
+          cwd: coreRoot,
+          input: JSON.stringify(payload),
+          encoding: "utf8",
+        }).trim(),
+      );
+
+    // 4. SessionStart injects strict protojson systemMessage
+    const startOut = runCoreHook("hooks/session-start.mjs", {
+      cwd: dir,
+      workspacePaths: [dir],
+      conversationId: convId,
+      hookEventName: "SessionStart",
+    });
+    expectEqual(Object.keys(startOut), ["injectSteps"], "SessionStart emits only injectSteps");
+    expectMatch(startOut.injectSteps[0].systemMessage.systemMessage, /HK-001/, "SessionStart mentions open spec");
+
+    // 5. PostToolUse ignores errored tool calls
+    const errOut = runCoreHook("hooks/post-tool-audit.mjs", {
+      cwd: dir,
+      workspacePaths: [dir],
+      conversationId: convId,
+      artifactDirectoryPath: artDir,
+      hookEventName: "PostToolUse",
+      error: "permission denied",
+      toolCall: { id: "e1", name: "write_file", args: { Path: "src/app.ts" } },
+    });
+    expectEqual(errOut, {}, "PostToolUse ignores errored tool calls");
+    expectEqual(existsSync(join(dir, ".sdd", ".cache", "edit-audit.jsonl")), false, "Errored edit must not be logged");
+
+    // 6. PostToolUse appends edit-audit.jsonl on protected path edit
+    const auditOut = runCoreHook("hooks/post-tool-audit.mjs", {
+      cwd: dir,
+      workspacePaths: [dir],
+      conversationId: convId,
+      artifactDirectoryPath: artDir,
+      hookEventName: "PostToolUse",
+      toolCall: { id: "e2", name: "edit_file", args: { Path: "src/app.ts" } },
+    });
+    expectEqual(auditOut, {}, "PostToolUse returns empty protojson");
+    const auditLines = readFileSync(join(dir, ".sdd", ".cache", "edit-audit.jsonl"), "utf8").trim().split("\n");
+    expectEqual(auditLines.length, 1, "One edit audit line appended");
+    expectEqual(JSON.parse(auditLines[0]).targetPath, "src/app.ts", "Logged targetPath matches");
+
+    // 7. PostToolUse detects post-edit drift on approved spec.md and budget-gate emits notice
+    const specPath = join(dir, ".sdd", "project", "specs", "HK-001-hooks-demo", "spec.md");
+    writeFileSync(specPath, `${readFileSync(specPath, "utf8")}\n# post-approval edit\n`);
+    runCoreHook("hooks/post-tool-audit.mjs", {
+      cwd: dir,
+      workspacePaths: [dir],
+      conversationId: convId,
+      artifactDirectoryPath: artDir,
+      hookEventName: "PostToolUse",
+      toolCall: {
+        id: "e3",
+        name: "write_file",
+        args: { Path: ".sdd/project/specs/HK-001-hooks-demo/spec.md" },
+      },
+    });
+    const gateOut = runCoreHook("hooks/budget-gate.mjs", {
+      cwd: dir,
+      workspacePaths: [dir],
+      conversationId: convId,
+      artifactDirectoryPath: artDir,
+      hookEventName: "PreInvocation",
+      invocationNum: 0,
+    });
+    expectEqual(
+      gateOut.injectSteps.some((s) => /Post-Edit Spec Drift Notice/.test(s.systemMessage?.systemMessage || "")),
+      true,
+      "budget-gate emits Post-Edit Spec Drift Notice",
+    );
+
+    // 8. Verify legacy scripts/ shim matches hooks/ behavior
+    const shimGuard = runHook(
+      "phase-guard.mjs",
+      {
+        cwd: dir,
+        workspacePaths: [dir],
+        conversationId: convId,
+        hookEventName: "PreToolUse",
+        toolCall: { id: "s1", name: "write_file", args: { Path: "src/app.ts" } },
+      },
+      coreRoot,
+    );
+    expectEqual(shimGuard.decision, "allow", "Legacy scripts/phase-guard.mjs shim works");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testMcpServer() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-mcp-"));
+  try {
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+    runCli("init.mjs", ["--dir", dir, "--prefix", "MCP"]);
+    const coreRoot = join(dir, ".sdd", "core");
+    const serverPath = join(coreRoot, "mcp", "server.mjs");
+
+    expectEqual(existsSync(join(coreRoot, "mcp_config.json")), true, "Vendored mcp_config.json exists");
+    expectEqual(existsSync(serverPath), true, "Vendored mcp/server.mjs exists");
+
+    const requests = [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "ping" },
+      { jsonrpc: "2.0", id: 3, method: "tools/list" },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "sdd_new", arguments: { slug: "orders", surfaces: "api" } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "sdd_task", arguments: { action: "add", tag: "API", title: "Create order" } } },
+      { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "sdd_status", arguments: {} } },
+      { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "sdd_tree", arguments: { budget: true, tasks: true } } },
+      { jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "sdd_explain", arguments: { target: "MCP-001" } } },
+      { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "sdd_budget", arguments: { action: "show" } } },
+      { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "sdd_lifecycle", arguments: { action: "approve" } } },
+      { jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "sdd_search", arguments: { query: "orders" } } },
+      { jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "sdd_doctor", arguments: {} } },
+      { jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "sdd_plugins", arguments: { action: "list" } } },
+      { jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "sdd_workflows", arguments: { action: "list" } } },
+      { jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "sdd_workflows", arguments: { action: "run", name: "multi-angle-review", spec: "MCP-001", dry_run: true } } },
+      { jsonrpc: "2.0", id: 15, method: "resources/list" },
+      { jsonrpc: "2.0", id: 16, method: "resources/read", params: { uri: "sdd://config" } },
+      { jsonrpc: "2.0", id: 17, method: "resources/read", params: { uri: "sdd://budget" } },
+      { jsonrpc: "2.0", id: 18, method: "resources/read", params: { uri: "sdd://spec/MCP-001/spec.md" } },
+      { jsonrpc: "2.0", id: 19, method: "unknown/method" },
+      { jsonrpc: "2.0", id: 20, method: "resources/read", params: { uri: "sdd://../../etc/passwd" } },
+    ];
+
+    const stdout = execFileSync("node", [serverPath], {
+      cwd: dir,
+      input: `${requests.map((r) => JSON.stringify(r)).join("\n")}\n`,
+      encoding: "utf8",
+    });
+
+    const responses = new Map(
+      stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .map((msg) => [msg.id, msg]),
+    );
+
+    expectEqual(responses.get(1).result.serverInfo.name, "sdd-kit", "MCP initialize serverInfo.name");
+    expectEqual(responses.get(2).result, {}, "MCP ping");
+    expectEqual(responses.get(3).result.tools.length, 13, "MCP exposes 13 tools");
+    for (const id of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21]) {
+      expectEqual(Boolean(responses.get(id).result.isError), false, `MCP tool call id=${id} succeeds`);
+    }
+    const wfRun = JSON.parse(responses.get(21).result.content[0].text);
+    expectEqual(wfRun.dryRun, true, "MCP sdd_workflows run dry_run=true");
+    expectTrue(wfRun.steps.every((s) => s.status === "planned" || s.status === "pending"), "MCP sdd_workflows run returns planned steps");
+    expectMatch(responses.get(6).result.content[0].text, /MCP-001/, "sdd_status returns MCP-001");
+    expectEqual(JSON.parse(responses.get(12).result.content[0].text).ok, true, "sdd_doctor reports ok=true");
+    expectTrue(
+      responses.get(15).result.resources.some((r) => r.uri === "sdd://spec/MCP-001/spec.md"),
+      "resources/list includes spec.md resource",
+    );
+    expectMatch(responses.get(16).result.contents[0].text, /"idPrefix": "MCP"/, "resources/read sdd://config");
+    expectMatch(responses.get(17).result.contents[0].text, /"schemaVersion": 2/, "resources/read sdd://budget");
+    expectMatch(responses.get(18).result.contents[0].text, /MCP-001/, "resources/read spec.md");
+    expectEqual(responses.get(19).error.code, -32601, "Unknown MCP method returns -32601");
+    expectEqual(responses.get(20).error.code, -32602, "Disallowed resource URI returns -32602");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function findFilesByExt(rootDir, ext) {
+  const found = [];
+  if (!existsSync(rootDir)) return found;
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const full = join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...findFilesByExt(full, ext));
+    } else if (entry.name.endsWith(ext)) {
+      found.push(full);
+    }
+  }
+  return found;
+}
+
+function testPortableWorkflows() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-workflows-"));
+  try {
+    // Ensure zero IDE-specific Python workflow scripts remain under .sdd/core/workflows
+    expectEqual(
+      findFilesByExt(join(CORE_ROOT, "workflows"), ".py"),
+      [],
+      "No .py files should exist under .sdd/core/workflows/",
+    );
+
+    runCli("init.mjs", ["--dir", dir, "--prefix", "WF"]);
+    const coreRoot = join(dir, ".sdd", "core");
+    expectEqual(
+      findFilesByExt(join(coreRoot, "workflows"), ".py"),
+      [],
+      "No .py files copied to vendored .sdd/core/workflows/",
+    );
+
+    const listJson = JSON.parse(runCli("sdd.mjs", ["workflow", "list", "--json", "--dir", dir], dir, coreRoot));
+    const names = listJson.workflows.map((w) => w.name);
+    for (const expected of ["discover-enrich", "multi-angle-review", "spec-verify-pipeline"]) {
+      expectTrue(names.includes(expected), `Core workflow listed: ${expected}`);
+    }
+    for (const wf of listJson.workflows) {
+      expectEqual(wf.valid, true, `Workflow valid: ${wf.name}`);
+      expectEqual(wf.runbookExists, true, `Workflow WORKFLOW.md exists: ${wf.name}`);
+    }
+
+    const showJson = JSON.parse(
+      runCli("sdd.mjs", ["workflow", "show", "multi-angle-review", "--json", "--dir", dir], dir, coreRoot),
+    );
+    expectEqual(showJson.name, "multi-angle-review", "workflow show returns multi-angle-review");
+    expectTrue(Array.isArray(showJson.steps) && showJson.steps.length === 6, "multi-angle-review declares 6 steps");
+    expectMatch(showJson.relativeRunbookPath, /WORKFLOW\.md$/, "workflow show exposes WORKFLOW.md path");
+
+    // Create a spec and test portable workflow dry-run & execution
+    runCli("sdd.mjs", ["new", "WF-001", "portable-demo", "--dir", dir], dir, coreRoot);
+
+    const dryRun = JSON.parse(
+      runCli(
+        "sdd.mjs",
+        ["workflow", "run", "spec-verify-pipeline", "--spec", "WF-001", "--dry-run", "--json", "--dir", dir],
+        dir,
+        coreRoot,
+      ),
+    );
+    expectEqual(dryRun.dryRun, true, "spec-verify-pipeline dryRun=true");
+    expectEqual(dryRun.ok, true, "spec-verify-pipeline dry-run ok=true");
+    const auditCmdStep = dryRun.steps.find((s) => s.id === "static-audit");
+    expectMatch(auditCmdStep.command, /--spec WF-001/, "command template interpolates --spec WF-001");
+    const qaStep = dryRun.steps.find((s) => s.id === "qa-verification");
+    expectEqual(qaStep.role, "sdd-qa", "qa-verification role is sdd-qa");
+    expectEqual(qaStep.tier, "fast", "qa-verification resolves routing.VERIFY tier");
+    const revStep = dryRun.steps.find((s) => s.id === "reviewer-gate");
+    expectEqual(revStep.role, "sdd-reviewer", "reviewer-gate role is sdd-reviewer");
+    expectEqual(revStep.tier, "pro", "reviewer-gate resolves routing.REVIEW tier");
+
+    const liveRun = JSON.parse(
+      runCli(
+        "sdd.mjs",
+        ["workflow", "run", "multi-angle-review", "--spec", "WF-001", "--json", "--dir", dir],
+        dir,
+        coreRoot,
+      ),
+    );
+    expectEqual(liveRun.ok, true, "multi-angle-review command steps succeed");
+    for (const cmdId of ["gather-status", "gather-explain"]) {
+      const step = liveRun.steps.find((s) => s.id === cmdId);
+      expectEqual(step.status, "passed", `${cmdId} passed`);
+      expectEqual(step.exitCode, 0, `${cmdId} exitCode=0`);
+    }
+    const reviewAgents = liveRun.steps.filter((s) => s.kind === "agent");
+    expectEqual(reviewAgents.length, 3, "multi-angle-review emits 3 agent steps");
+    for (const ag of reviewAgents) {
+      expectEqual(ag.status, "awaiting_agent", `${ag.id} status=awaiting_agent`);
+      expectEqual(ag.parallelGroup, "reviews", `${ag.id} parallelGroup=reviews`);
+    }
+
+    // Custom project workflow discovery and dry-run
+    const customDir = join(dir, ".sdd", "project", "workflows", "custom-check");
+    mkdirSync(customDir, { recursive: true });
+    writeFileSync(
+      join(customDir, "workflow.json"),
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          name: "custom-check",
+          description: "Project workflow",
+          mode: "sequential",
+          runbook: "WORKFLOW.md",
+          steps: [
+            {
+              id: "status-check",
+              name: "Check status",
+              kind: "command",
+              command: "node .sdd/core/scripts/sdd.mjs status {{specFlag}}",
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    );
+    writeFileSync(join(customDir, "WORKFLOW.md"), "# Custom Check\n");
+    const listWithCustom = JSON.parse(runCli("sdd.mjs", ["workflow", "list", "--json", "--dir", dir], dir, coreRoot));
+    expectTrue(
+      listWithCustom.workflows.some((w) => w.name === "custom-check" && w.source === "project" && w.valid),
+      "Custom project workflow discovered and valid",
+    );
+    const customDryRun = JSON.parse(
+      runCli("sdd.mjs", ["workflow", "run", "custom-check", "--spec", "WF-001", "--dry-run", "--json", "--dir", dir], dir, coreRoot),
+    );
+    expectEqual(customDryRun.ok, true, "Custom workflow dry-run ok=true");
+    expectEqual(customDryRun.steps[0].status, "planned", "Custom workflow step planned");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testPluginSystem() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-plugins-"));
+  try {
+    // 1. Validate bundled secret-guard.mjs denies dynamically constructed secrets
+    const secretGuardPath = join(CORE_ROOT, "plugins", "sdd-security", "hooks", "secret-guard.mjs");
+    const runSecretGuard = (args) =>
+      JSON.parse(
+        execFileSync("node", [secretGuardPath], {
+          cwd: join(CORE_ROOT, "plugins", "sdd-security"),
+          input: JSON.stringify({ toolCall: { name: "write_file", args } }),
+          encoding: "utf8",
+        }).trim(),
+      );
+
+    expectEqual(
+      runSecretGuard({ Path: "src/app.ts", Content: "export const ok = true;\n" }).decision,
+      "allow",
+      "secret-guard allows safe write",
+    );
+    const fakePem = ["-----BEGIN ", "RSA PRIVATE", " KEY-----"].join("");
+    expectEqual(
+      runSecretGuard({ Path: "src/key.ts", Content: fakePem }).decision,
+      "deny",
+      "secret-guard blocks PEM private key header",
+    );
+    const fakeStripe = ["sk_", "live_", "000000000000000000"].join("");
+    expectEqual(
+      runSecretGuard({ Path: "src/billing.ts", Content: `const k = "${fakeStripe}";` }).decision,
+      "deny",
+      "secret-guard blocks Stripe-like live key",
+    );
+    expectEqual(
+      runSecretGuard({ Path: ".env.example", Content: `KEY=${fakeStripe}` }).decision,
+      "allow",
+      "secret-guard allows .env.example",
+    );
+
+    // 2. Seed an unrelated user entry in .agent/plugins.json before init
+    mkdirSync(join(dir, ".agent"), { recursive: true });
+    mkdirSync(join(dir, "tools", "custom-plugin"), { recursive: true });
+    writeFileSync(
+      join(dir, ".agent", "plugins.json"),
+      JSON.stringify({ entries: [{ path: "tools/custom-plugin" }] }, null, 2),
+    );
+
+    // 3. init with --plugins sdd-security
+    runCli("init.mjs", ["--dir", dir, "--prefix", "PLG", "--plugins", "sdd-security"]);
+    const coreRoot = join(dir, ".sdd", "core");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "plugins")), true, "init creates .sdd/project/plugins");
+
+    const pluginsAfterInit = JSON.parse(readFileSync(join(dir, ".agent", "plugins.json"), "utf8"));
+    expectEqual(pluginsAfterInit.entries[0], { path: ".sdd", include_only: ["core"] }, "entries[0] is core");
+    expectTrue(
+      pluginsAfterInit.entries.some(
+        (e) => e.path === ".sdd/core/plugins" && e.include_only.includes("sdd-security"),
+      ),
+      "sdd-security registered in .agent/plugins.json",
+    );
+    expectTrue(
+      pluginsAfterInit.entries.some((e) => e.path === "tools/custom-plugin"),
+      "Unrelated custom plugins.json entry preserved",
+    );
+
+    // 4. list / enable / disable
+    const listBefore = JSON.parse(runCli("sdd.mjs", ["plugin", "list", "--json", "--dir", dir], dir, coreRoot));
+    const secBefore = listBefore.plugins.find((p) => p.dirName === "sdd-security");
+    const docBefore = listBefore.plugins.find((p) => p.dirName === "sdd-docs");
+    expectEqual(secBefore.enabled, true, "sdd-security enabled via init --plugins");
+    expectEqual(docBefore.enabled, false, "sdd-docs disabled by default");
+
+    runCli("sdd.mjs", ["plugin", "enable", "sdd-docs", "--dir", dir], dir, coreRoot);
+    runCli("sdd.mjs", ["plugin", "disable", "sdd-security", "--dir", dir], dir, coreRoot);
+
+    const pluginsAfterToggle = JSON.parse(readFileSync(join(dir, ".agent", "plugins.json"), "utf8"));
+    const coreEntry = pluginsAfterToggle.entries.find((e) => e.path === ".sdd/core/plugins");
+    expectEqual(coreEntry.include_only, ["sdd-docs"], "Core plugins entry reflects enable/disable");
+
+    // 5. create project plugin with all capabilities
+    runCli(
+      "sdd.mjs",
+      ["plugin", "create", "team-pack", "--with-hooks", "--with-mcp", "--with-skill", "--with-agent", "--dir", dir],
+      dir,
+      coreRoot,
+    );
+    const teamDir = join(dir, ".sdd", "project", "plugins", "team-pack");
+    for (const rel of [
+      "plugin.json",
+      "rules/AGENTS.md",
+      "hooks.json",
+      "hooks/check.mjs",
+      "mcp_config.json",
+      "mcp/server.mjs",
+      "skills/team-pack/SKILL.md",
+      "agents/team-pack-specialist.md",
+    ]) {
+      expectEqual(existsSync(join(teamDir, rel)), true, `team-pack scaffolded ${rel}`);
+    }
+
+    // 6. upgrade-core preserves project plugin and keeps .agent/plugins.json synced
+    runCli("init.mjs", ["--dir", dir, "--upgrade-core"]);
+    expectEqual(existsSync(join(teamDir, "plugin.json")), true, "upgrade-core preserves project plugin");
+    expectEqual(existsSync(join(coreRoot, "mcp", "server.mjs")), true, "upgrade-core refreshes mcp/server.mjs");
+    expectEqual(existsSync(join(coreRoot, "hooks", "session-start.mjs")), true, "upgrade-core refreshes hooks/");
+    expectEqual(existsSync(join(coreRoot, "workflows", "discover-enrich", "workflow.json")), true, "upgrade-core refreshes workflows/workflow.json");
+    expectEqual(existsSync(join(coreRoot, "workflows", "discover-enrich", "WORKFLOW.md")), true, "upgrade-core refreshes workflows/WORKFLOW.md");
+    expectEqual(existsSync(join(coreRoot, "workflows", "discover-enrich", "discover_enrich.py")), false, "upgrade-core removes stale Python workflow script");
+    expectEqual(existsSync(join(coreRoot, "plugins", "sdd-security", "plugin.json")), true, "upgrade-core refreshes core plugins/");
+
+    const pluginsAfterUpgrade = JSON.parse(readFileSync(join(dir, ".agent", "plugins.json"), "utf8"));
+    expectEqual(pluginsAfterUpgrade.entries[0], { path: ".sdd", include_only: ["core"] }, "entries[0] stays core after upgrade-core");
+    expectTrue(
+      pluginsAfterUpgrade.entries.some((e) => e.path === ".sdd/project/plugins" && e.include_only.includes("team-pack")),
+      "team-pack preserved in plugins.json after upgrade-core",
+    );
+    expectTrue(
+      pluginsAfterUpgrade.entries.some((e) => e.path === ".sdd/core/plugins" && e.include_only.includes("sdd-docs")),
+      "sdd-docs preserved in plugins.json after upgrade-core",
+    );
+    expectTrue(
+      pluginsAfterUpgrade.entries.some((e) => e.path === "tools/custom-plugin"),
+      "unrelated entry preserved after upgrade-core",
+    );
+
+    // 7. sdd doctor --json passes all checks (including new ones)
+    const doctorJson = JSON.parse(runCli("sdd.mjs", ["doctor", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(doctorJson.ok, true, "sdd doctor reports ok=true with plugins/hooks/mcp/workflows");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main() {
   testMultiStackInit();
   testGoAdapterAndCucumberTelemetry();
@@ -821,6 +1313,10 @@ function main() {
   testSessionFocusAndFreeForm();
   testDiscoverSpecs();
   testBudgetCalculationFixes();
+  testExpandedHooks();
+  testMcpServer();
+  testPortableWorkflows();
+  testPluginSystem();
 
   const tempRoot = mkdtempSync(join(tmpdir(), "sdd-kit-verify-v11-"));
   try {

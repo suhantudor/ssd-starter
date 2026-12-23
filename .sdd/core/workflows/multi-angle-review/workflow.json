@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "name": "multi-angle-review",
+  "description": "Run three read-only specialist reviews (Constitution & Security, Spec/Scenario Contract Parity, and QA Edge-Case Coverage) in parallel and aggregate a single verdict.",
+  "mode": "parallel",
+  "runbook": "WORKFLOW.md",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "spec": {
+        "type": "string",
+        "description": "Spec ID to review (defaults to active/focused spec)."
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "gather-status",
+      "name": "Gather spec status",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs status {{specFlag}}"
+    },
+    {
+      "id": "gather-explain",
+      "name": "Gather spec context",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs explain {{specId}} --json"
+    },
+    {
+      "id": "review-constitution-security",
+      "name": "Constitution & Security review",
+      "kind": "agent",
+      "role": "sdd-reviewer",
+      "routingPhase": "REVIEW",
+      "readOnly": true,
+      "parallelGroup": "reviews",
+      "prompt": "Audit the diff and spec {{specId}} for constitution violations, auth/RBAC gaps, IDOR risks, unverified webhooks, leaked secrets, and error-contract regressions. Read-only.",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "angle": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["PASS", "CHANGES_REQUESTED", "BLOCKED"] },
+          "findings": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["angle", "verdict", "findings"]
+      }
+    },
+    {
+      "id": "review-spec-parity",
+      "name": "Spec & Scenario Contract Parity review",
+      "kind": "agent",
+      "role": "sdd-reviewer",
+      "routingPhase": "REVIEW",
+      "readOnly": true,
+      "parallelGroup": "reviews",
+      "prompt": "Check whether changes for {{specId}} match spec.md, tasks.md, and scenarios/*.feature contracts without unapproved drift or missing negative behaviors. Read-only.",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "angle": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["PASS", "CHANGES_REQUESTED", "BLOCKED"] },
+          "findings": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["angle", "verdict", "findings"]
+      }
+    },
+    {
+      "id": "review-qa-edge-cases",
+      "name": "QA & Edge-Case Coverage review",
+      "kind": "agent",
+      "role": "sdd-qa",
+      "routingPhase": "REVIEW",
+      "readOnly": true,
+      "parallelGroup": "reviews",
+      "prompt": "Evaluate test bindings, edge cases, boundary inputs, error paths, and missing Gherkin or unit-test coverage for {{specId}}. Read-only.",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "angle": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["PASS", "CHANGES_REQUESTED", "BLOCKED"] },
+          "findings": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["angle", "verdict", "findings"]
+      }
+    },
+    {
+      "id": "aggregate-verdict",
+      "name": "Aggregate review verdict",
+      "kind": "gate",
+      "criteria": "BLOCKED if any review is BLOCKED; else CHANGES_REQUESTED if any review requests changes; else PASS.",
+      "verdicts": ["PASS", "CHANGES_REQUESTED", "BLOCKED"]
+    }
+  ]
+}

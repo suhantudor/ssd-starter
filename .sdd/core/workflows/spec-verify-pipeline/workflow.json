@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "name": "spec-verify-pipeline",
+  "description": "Staged verification pipeline: Static Audit -> QA Verification -> Reviewer Constitution Gate -> Freeze verification.json snapshot and PR summary.",
+  "mode": "sequential",
+  "runbook": "WORKFLOW.md",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "spec": {
+        "type": "string",
+        "description": "Spec ID to verify (defaults to active/focused spec)."
+      },
+      "runChecks": {
+        "type": "boolean",
+        "default": false,
+        "description": "Run conventions.verifyCommands during sdd verify."
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "static-audit",
+      "name": "Static audit",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs audit {{specFlag}}"
+    },
+    {
+      "id": "qa-verification",
+      "name": "QA verification",
+      "kind": "agent",
+      "role": "sdd-qa",
+      "routingPhase": "VERIFY",
+      "readOnly": false,
+      "prompt": "Run QA verification for spec {{specId}}. Verify BDD scenario bindings, test results, and edge cases.",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "verdict": { "type": "string", "enum": ["PASS", "CHANGES_REQUESTED", "BLOCKED"] },
+          "summary": { "type": "string" },
+          "issues": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["verdict", "summary"]
+      }
+    },
+    {
+      "id": "reviewer-gate",
+      "name": "Reviewer constitution gate",
+      "kind": "agent",
+      "role": "sdd-reviewer",
+      "routingPhase": "REVIEW",
+      "readOnly": true,
+      "prompt": "Perform read-only Constitution and DevSecOps gate for spec {{specId}} before freezing verification.json.",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "verdict": { "type": "string", "enum": ["PASS", "CHANGES_REQUESTED", "BLOCKED"] },
+          "summary": { "type": "string" },
+          "issues": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["verdict", "summary"]
+      }
+    },
+    {
+      "id": "verify-snapshot",
+      "name": "Freeze verification snapshot",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs verify {{specFlag}} {{runChecksFlag}} --json"
+    },
+    {
+      "id": "pr-summary",
+      "name": "Generate PR summary",
+      "kind": "command",
+      "command": "node .sdd/core/scripts/sdd.mjs pr-summary {{specFlag}}"
+    }
+  ]
+}

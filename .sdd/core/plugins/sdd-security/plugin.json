@@ -1,0 +1,7 @@
+{
+  "name": "sdd-security",
+  "displayName": "SDD Security Pack",
+  "version": "1.0.0",
+  "disabled": true,
+  "description": "Opt-in security rules, threat-modeling audit skill, and PreToolUse hardcoded secret guard for SDD repositories."
+}

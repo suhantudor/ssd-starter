@@ -14,4 +14,10 @@ When `.sdd/project/config.json` (or legacy `.sdd/config.json`) exists with `"ena
 
 ## Project Configuration & Budget Guardrails
 
-Read `.sdd/project/constitution.md`, `.sdd/project/config.json`, and `.sdd/project/budget.json` first. Use `sdd budget`, `sdd explain`, `sdd tree --budget`, `sdd discover`, and `sdd help` (`.sdd/core/COMMANDS.md`). Never edit `spec.md` or `scenarios/*.feature` after approval without re-running `sdd approve`.
+Read `.sdd/project/constitution.md`, `.sdd/project/config.json`, and `.sdd/project/budget.json` first. Use `sdd budget`, `sdd explain`, `sdd tree --budget`, `sdd discover`, `sdd plugin`, `sdd workflow`, and `sdd help` (`.sdd/core/COMMANDS.md`). Never edit `spec.md` or `scenarios/*.feature` after approval without re-running `sdd approve`.
+
+Core integrations provided by `.sdd/core/`:
+- **MCP Server (`.sdd/core/mcp/server.mjs`)**: Built-in `sdd_*` tools and `sdd://` resources (configured via `.sdd/core/mcp_config.json`).
+- **Lifecycle Hooks (`.sdd/core/hooks/`)**: `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, and `Stop` (registered via `.sdd/core/hooks.json`).
+- **Workflows (`.sdd/core/workflows/`)**: Portable declarative workflows (`discover-enrich`, `multi-angle-review`, `spec-verify-pipeline`) with `workflow.json` + `WORKFLOW.md` — inspect or run with `sdd workflow list|show|run`.
+- **Plugins (`.sdd/core/plugins/` & `.sdd/project/plugins/`)**: Opt-in core packs (`sdd-security`, `sdd-docs`) and project-owned plugins — manage with `sdd plugin`.
