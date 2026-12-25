@@ -11,18 +11,23 @@ Use `sdd discover` to onboard an existing repository into structured specs under
 
 Auto-mode detects **Next.js** (only when Next routes actually exist — never short-circuiting Python/Rails/Laravel `app/`), **Express/Fastify/Hono/Go `net/http`**, **FastAPI/Flask/Django**, **Spring/ASP.NET**, **Axum/Actix**, **Rails/Laravel**, **GraphQL**, and **gRPC**, plus opt-in `cli` and user-defined `config.discovery.customScanners[]`.
 
+## Two-Pass Discovery & Foundations
+
+- **Pass 1 — Foundation Specs (`001`–`005`)**: Auto-detects `environments`, `devops`, `database`, `backend`, and `frontend` files (configured via `config.discovery.foundations` / `customFoundations`), attaches `/health` probes to `backend`, and records `ownedPaths` in `state.json`.
+- **Pass 2 — Vertical Domain Specs (`006+`)**: Groups remaining routes, schemas, services, repositories, and integrations into product domain specs without duplicating foundation files.
+
 ## Workflow
 
 1. **Static Scan (zero token cost)**:
    ```bash
    node .sdd/core/scripts/sdd.mjs discover --scan
    ```
-   Writes `.sdd/.cache/discovery-plan.json` grouping discovered surfaces, schemas (Drizzle, Prisma, Python models, migrations), services, repositories, integrations, multi-stack auth libraries, and error codes into candidate specs (`<PREFIX>-001`, ...).
+   Writes `.sdd/.cache/discovery-plan.json` with foundation specs (`001`–`005`) and candidate domain specs (`006+`).
 2. **Review & Scaffold (zero token cost)**:
    ```bash
    node .sdd/core/scripts/sdd.mjs discover --scaffold
    ```
-   Creates `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, `scenarios/`), updates `.sdd/project/budget.json`, and refreshes `.sdd/project/context-map.md`.
+   Creates missing `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, `scenarios/`), updates `.sdd/project/budget.json`, and refreshes `.sdd/project/context-map.md` (with `## Foundation Specs`).
 3. **Agent Enrichment (`sdd-architect`)**:
    ```bash
    node .sdd/core/scripts/sdd.mjs discover --enrich [--spec <ID>]
@@ -31,3 +36,4 @@ Auto-mode detects **Next.js** (only when Next routes actually exist — never sh
    ```bash
    node .sdd/core/scripts/sdd.mjs discover --diff
    ```
+   Reports both `uncoveredRoutes` and `uncoveredFoundationFiles`.

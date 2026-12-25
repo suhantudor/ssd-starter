@@ -64,6 +64,11 @@ export const SPEC_TYPES = {
     phases: ["SPEC", "BUILD", "VERIFY", "DONE"],
     requireScenarios: false,
   },
+  foundation: {
+    name: "foundation",
+    phases: null, // Inherits project profile phases
+    requireScenarios: null, // Inherits project profile
+  },
 };
 
 export const VALID_SPEC_TYPES = Object.keys(SPEC_TYPES);
@@ -84,6 +89,7 @@ export const VALID_WORK_ITEM_TYPES = Object.keys(WORK_ITEM_TYPES);
 
 const WORK_ITEM_TYPE_ALIASES = {
   feat: "feature",
+  feature: "feature",
   features: "feature",
   task: "task",
   tasks: "task",

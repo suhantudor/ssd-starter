@@ -21,7 +21,9 @@ Validated against `.sdd/core/schemas/config.schema.json` by `sdd doctor`:
   "surfaces": {},
   "discovery": {
     "scanners": "auto",
-    "customScanners": []
+    "customScanners": [],
+    "foundations": "auto",
+    "customFoundations": []
   },
   "lifecycle": {
     "allowConcurrentSpecs": false,

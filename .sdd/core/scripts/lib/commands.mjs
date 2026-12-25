@@ -6,9 +6,9 @@ export const COMMAND_GROUPS = [
         name: "init",
         runner: "npx github:suhantudor/ssd-starter init",
         usage:
-          "npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory|strict] [--discover] [--no-pkg-script] [--interactive] [--force]",
+          "npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory|strict] [--foundations <list|all> | --no-foundations] [--discover] [--no-pkg-script] [--interactive] [--force]",
         summary:
-          'Install sdd-kit into a repository, auto-detect stack/adapter/prefix, scaffold .sdd/, and add "sdd" to package.json.',
+          'Install sdd-kit into a repository, auto-detect stack/adapter/prefix, scaffold .sdd/ (including default foundation specs), and add "sdd" to package.json.',
         examples: [
           "npx github:suhantudor/ssd-starter init",
           "npx github:suhantudor/ssd-starter init --prefix APP --discover",
@@ -46,12 +46,12 @@ export const COMMAND_GROUPS = [
         runner: "sdd discover",
         usage: "sdd discover [--scan | --scaffold | --enrich | --diff] [--spec <ID>] [--force] [--json]",
         summary:
-          "Scan an existing codebase into domain specs, scaffold baseline specs under .sdd/project/specs/, emit sdd-architect enrichment briefs, or detect uncovered routes.",
+          "Scan an existing codebase into foundation specs (001-005) and domain specs (006+), scaffold baseline specs under .sdd/project/specs/, emit sdd-architect enrichment briefs, or detect uncovered routes and foundation files.",
         flags: [
           "--scan       Static scan into .sdd/.cache/discovery-plan.json (default, $0 cost)",
           "--scaffold   Generate specs/<ID>-<slug>/ (state.json, spec.md, tasks.md, scenarios/) and context-map.md",
           "--enrich     Print per-spec source file briefs for sdd-architect enrichment",
-          "--diff       Show newly added uncovered routes and suggested domains",
+          "--diff       Show newly added uncovered routes, uncovered foundation files, and suggested domains",
         ],
         examples: [
           "node .sdd/core/scripts/sdd.mjs discover --scan",
@@ -68,11 +68,12 @@ export const COMMAND_GROUPS = [
       {
         name: "new",
         runner: "sdd new",
-        usage: 'sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature|bugfix|hotfix|refactor|spike|chore] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]',
+        usage: 'sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type feature|bugfix|hotfix|refactor|spike|chore|foundation] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]',
         summary:
-          "Create a spec (auto-assigns <PREFIX>-001 when ID is omitted) under .sdd/project/specs/ with tasks.md and scenarios.",
+          "Create a spec (auto-assigns <PREFIX>-001 when ID is omitted) under .sdd/project/specs/ with tasks.md and scenarios (supports --template environments|devops|database|backend|frontend).",
         examples: [
           "node .sdd/core/scripts/sdd.mjs new checkout --surfaces api,ui,flows",
+          'node .sdd/core/scripts/sdd.mjs new --template devops',
           'node .sdd/core/scripts/sdd.mjs new APP-001 checkout --type bugfix --domain billing',
         ],
       },

@@ -33,7 +33,7 @@ Every file in `.sdd/core/templates/` is demonstrated by at least one file in `ex
 | `spec.md` | `BILL-001`–`BILL-004` `spec.md` | Full 7-section contract (goals, Drizzle schema, error codes, RBAC matrix, architecture, traceability, clarifications) |
 | `tasks.md` | `BILL-001`–`BILL-004` `tasks.md` | Completed (`[x]`), active mid-`BUILD` (`T3`), and planned (`[ ]`) task slices |
 | `changes.md` | [`BILL-001/changes.md`](pulsebill/.sdd/project/specs/BILL-001-pricing-and-plans/changes.md) | Post-`DONE` scope delta (`Change #1`) with previous `approvedHash` |
-| `feature.feature` (`api.feature`) | `BILL-001`–`BILL-004` `scenarios/api.feature` | REST happy paths, Zod `@validation`, `@not-found`, and `@conflict` error-code assertions |
+| `backend/api.feature` (`api.feature`) | `BILL-001`–`BILL-004` `scenarios/api.feature` | REST happy paths, Zod `@validation`, `@not-found`, and `@conflict` error-code assertions |
 | `ui.feature` | [`BILL-001/scenarios/ui.feature`](pulsebill/.sdd/project/specs/BILL-001-pricing-and-plans/scenarios/ui.feature), [`BILL-002/scenarios/ui.feature`](pulsebill/.sdd/project/specs/BILL-002-subscription-checkout/scenarios/ui.feature) | Page rendering, links/buttons, `Scenario Outline` + `Examples`, and not-found UI state |
 | `flows.feature` | [`BILL-002/scenarios/flows.feature`](pulsebill/.sdd/project/specs/BILL-002-subscription-checkout/scenarios/flows.feature) | Stateful billing email mutation persisted across `When I reload the page` |
 | `a11y.feature` | [`BILL-001/scenarios/a11y.feature`](pulsebill/.sdd/project/specs/BILL-001-pricing-and-plans/scenarios/a11y.feature) | Main landmark, single H1, image `alt` attributes, `Tab` focus, and accessible validation text |

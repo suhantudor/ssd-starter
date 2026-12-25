@@ -54,7 +54,7 @@ npx github:suhantudor/ssd-starter upgrade-core
     │   ├── rules/AGENTS.md             # Lifecycle & focus rules injected into agent context
     │   ├── agents/                     # sdd-architect, sdd-qa, sdd-reviewer
     │   ├── skills/                     # sdd-workflow, sdd-discover, gherkin-bdd, expense-reporting
-    │   ├── templates/                  # spec.md, tasks.md, changes.md, constitution.md, *.feature
+    │   ├── templates/                  # constitution.md, spec.md, tasks.md, changes.md + {environments,devops,database,backend,frontend}/
     │   └── scripts/                    # sdd.mjs, ci-check.mjs, pricing.json, lib/, hook shims
     │
     ├── project/                        # LAYER 2: Project-Owned Specs & Knowledge (never overwritten)

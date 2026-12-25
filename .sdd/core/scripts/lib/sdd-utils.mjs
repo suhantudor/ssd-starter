@@ -2067,6 +2067,9 @@ export function buildContextMap(workspaceDir, projectConfig) {
     return {
       specId: id,
       featureSlug: state.featureSlug || basename(specDir),
+      type: state.type || "feature",
+      domain: state.domain || null,
+      ownedPaths: Array.isArray(state.ownedPaths) ? state.ownedPaths : [],
       phase: String(state.phase || "SPEC"),
       scenarios: featureSummary.totalScenarios,
       ownedRoutes: routeOwners.get(id) || 0,
@@ -2137,6 +2140,11 @@ export function buildContextMap(workspaceDir, projectConfig) {
 
 export function renderContextMapMarkdown(contextMap) {
   const { coverage, specs, inventory } = contextMap;
+  const isFoundation = (s) =>
+    String(s.type || "").toLowerCase() === "foundation" || String(s.domain || "").toLowerCase() === "foundation";
+  const foundationSpecs = specs.filter(isFoundation);
+  const featureSpecs = specs.filter((s) => !isFoundation(s));
+
   const lines = [
     `# Brownfield Context Map — ${contextMap.projectName}`,
     "",
@@ -2144,15 +2152,38 @@ export function renderContextMapMarkdown(contextMap) {
     ...(contextMap.languages?.length > 0 ? [`- **Languages**: ${formatLanguagesLabel(contextMap.languages)}`] : []),
     `- **Constitution**: ${contextMap.constitutionExists ? "`.sdd/project/constitution.md` (present)" : "Missing"}`,
     `- **Route Coverage**: ${coverage.covered}/${coverage.total} (${coverage.coveragePct.toFixed(1)}%) — ${coverage.api.total} API routes, ${coverage.pages.total} UI pages`,
-    `- **Specs**: ${specs.length} | **Schemas**: ${inventory.dbSchemas.length} | **Services**: ${inventory.services.length} | **Repositories**: ${inventory.repositories.length} | **Integrations**: ${inventory.integrations.length}`,
+    `- **Specs**: ${specs.length}${foundationSpecs.length > 0 ? ` (${foundationSpecs.length} foundation, ${featureSpecs.length} feature)` : ""} | **Schemas**: ${inventory.dbSchemas.length} | **Services**: ${inventory.services.length} | **Repositories**: ${inventory.repositories.length} | **Integrations**: ${inventory.integrations.length}`,
+  ];
+
+  if (foundationSpecs.length > 0) {
+    lines.push(
+      "",
+      "## Foundation Specs",
+      "",
+      "| Spec | Slug | Phase | Scenarios | Owned Paths | Changes Log |",
+      "| :--- | :--- | :--- | ---: | :--- | :--- |",
+    );
+    for (const s of foundationSpecs) {
+      const ownedLabel =
+        Array.isArray(s.ownedPaths) && s.ownedPaths.length > 0
+          ? s.ownedPaths.slice(0, 4).map((p) => `\`${p}\``).join(", ") +
+            (s.ownedPaths.length > 4 ? ` (+${s.ownedPaths.length - 4})` : "")
+          : "—";
+      lines.push(
+        `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${ownedLabel} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
+      );
+    }
+  }
+
+  lines.push(
     "",
     "## Spec Ownership Directory",
     "",
     "| Spec | Slug | Phase | Scenarios | Routes Owned | Changes Log |",
     "| :--- | :--- | :--- | ---: | ---: | :--- |",
-  ];
+  );
 
-  for (const s of specs) {
+  for (const s of foundationSpecs.length > 0 ? featureSpecs : specs) {
     lines.push(
       `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
     );

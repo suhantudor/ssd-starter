@@ -1,2 +1,2 @@
 spec_id,feature_slug,status,generated_at,budget_usd,spent_usd,utilization_pct,invocations,tool_calls,failed_tool_calls,input_tokens,cache_read_tokens,output_tokens,cache_hit_rate_pct,wall_clock_seconds,scenarios_total,passed_scenarios,failed_scenarios,cost_per_scenario_usd,cost_per_passing_scenario_usd,rework_cost_usd,subagent_cost_usd,scope_type
-ADHOC,free-form-sessions,ADHOC,2026-12-23T09:24:57.043Z,10.00,20.609399,206.09,166,534,12,4279538,28907615,374280,87.10,3589,0,,,,,0.774184,0.000000,adhoc
+ADHOC,free-form-sessions,ADHOC,2026-12-25T16:50:06.737Z,10.00,24.748142,247.48,221,638,12,4990022,36050937,432317,87.84,5102,0,,,,,0.774184,0.000000,adhoc

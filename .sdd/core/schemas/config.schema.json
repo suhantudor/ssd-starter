@@ -22,7 +22,15 @@
       "type": "object",
       "properties": {
         "scanners": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
-        "customScanners": { "type": "array", "items": { "type": "object" } }
+        "customScanners": { "type": "array", "items": { "type": "object" } },
+        "foundations": {
+          "oneOf": [
+            { "type": "string", "enum": ["auto"] },
+            { "type": "boolean" },
+            { "type": "array", "items": { "type": "string" } }
+          ]
+        },
+        "customFoundations": { "type": "array", "items": { "type": "object" } }
       }
     },
     "lifecycle": {

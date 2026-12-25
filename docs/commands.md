@@ -28,7 +28,7 @@ node .sdd/core/scripts/sdd.mjs commands --json
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--profile lite\|standard\|strict] [--plugins <list>] [--ide <list>] [--ci <provider>] [--mode advisory\|strict] [--allow-custom-lang] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/`), register `.agent/plugins.json`, optionally generate IDE/CI configs, and add `"sdd"` script to `package.json`. |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--profile lite\|standard\|strict] [--plugins <list>] [--ide <list>] [--ci <provider>] [--mode advisory\|strict] [--allow-custom-lang] [--foundations <list\|all> \| --no-foundations] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/` and 5 default foundation specs), register `.agent/plugins.json`, optionally generate IDE/CI configs, and add `"sdd"` script to `package.json`. |
 | `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
 | `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print the core upgrade command. |
 | `doctor` | `sdd doctor [--json]` | Validate `config.json` and `budget.json` schemas, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, `schemas/`, workflows, plugins, `COMMANDS.md`, and spec drift. |
@@ -43,6 +43,8 @@ node .sdd/core/scripts/sdd.mjs commands --json
 - `--ide <list>` — generate IDE configs (`antigravity,claude-code,cursor,codex,copilot,windsurf`)
 - `--ci <provider>` — generate CI workflow (`github | gitlab | circleci | bitbucket | azure`)
 - `--mode advisory|strict` — guard mode for protected paths (default: `advisory`)
+- `--foundations <list|all>` — comma-separated foundation specs to scaffold (`environments,devops,database,backend,frontend,all`; default: all 5)
+- `--no-foundations` — skip default foundation specs and disable foundation discovery
 - `--discover` — run `sdd discover --scan` immediately after setup
 - `-i, --interactive` — guided 3-question setup using detected defaults
 
@@ -61,10 +63,10 @@ node .sdd/core/scripts/sdd.mjs doctor
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `discover --scan` | `sdd discover --scan [--json]` | Static scan (`$0` cost) of routes, schemas (Drizzle/Prisma), services, repositories, integrations, auth libs, and error codes → `.sdd/.cache/discovery-plan.json`. |
-| `discover --scaffold` | `sdd discover --scaffold [--force] [--json]` | Create `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, `scenarios/`), update `budget.json`, and regenerate `context-map.md`. |
-| `discover --enrich` | `sdd discover --enrich [--spec <ID>] [--json]` | Print per-spec source file briefs for `sdd-architect` enrichment. |
-| `discover --diff` | `sdd discover --diff [--json]` | Detect newly added uncovered routes and suggest owning domains. |
+| `discover --scan` | `sdd discover --scan [--json]` | Static two-pass scan (`$0` cost) of foundation files (`001`–`005`) plus routes, schemas (Drizzle/Prisma), services, repositories, integrations, auth libs, and error codes (`006+`) → `.sdd/.cache/discovery-plan.json`. |
+| `discover --scaffold` | `sdd discover --scaffold [--force] [--json]` | Create `.sdd/project/specs/<ID>-<slug>/` (`state.json`, `spec.md`, `tasks.md`, `scenarios/`), update `budget.json`, and regenerate `context-map.md` (with `## Foundation Specs`). |
+| `discover --enrich` | `sdd discover --enrich [--spec <ID>] [--json]` | Print per-spec source file briefs (including `ownedPaths`) for `sdd-architect` enrichment. |
+| `discover --diff` | `sdd discover --diff [--json]` | Detect newly added uncovered routes, uncovered foundation files, and suggest owning domains. |
 
 **Examples**:
 
@@ -81,7 +83,7 @@ node .sdd/core/scripts/sdd.mjs discover --diff
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>] [--force]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenario templates (supports `.sdd/project/templates/` overrides). |
+| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore\|foundation] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>] [--force]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenario templates (supports `--template environments\|devops\|database\|backend\|frontend`, `environments`/`database` surfaces, and `.sdd/project/templates/` overrides). |
 | `archive` | `sdd archive <ID-or-dir> [--unarchive]` | Move a completed spec between `.sdd/project/specs/` and `.sdd/project/archive/`. |
 | `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
 | `task add` | `sdd task add [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs] [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task with a classification to `tasks.md`. |

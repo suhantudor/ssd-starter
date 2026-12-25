@@ -133,6 +133,7 @@ function explainSpec(workspaceDir, config, spec, json) {
     domain: state.domain || null,
     workspace: state.workspace || null,
     tags: Array.isArray(state.tags) ? state.tags : [],
+    ownedPaths: Array.isArray(state.ownedPaths) ? state.ownedPaths : [],
     phase: state.phase,
     approved: Boolean(state.approved),
     drifted: drift.drifted,
@@ -164,6 +165,9 @@ function explainSpec(workspaceDir, config, spec, json) {
     `Tests:   ${data.scenarios} scenario(s) | Negative: ${data.negativeTags.join(", ") || "none"}${data.verificationVerdict ? ` | Verdict: ${data.verificationVerdict}` : ""}`,
     `Budget:  ${fmt(data.spentUsd)} / ${fmt(data.budgetUsd, 2)}`,
   ];
+  if (data.ownedPaths.length > 0) {
+    lines.push(`Owned:   ${data.ownedPaths.join(", ")}`);
+  }
   if (summary) {
     lines.push("", summary);
   }
@@ -186,6 +190,13 @@ function explainRouteOrFile(workspaceDir, config, target, json) {
     const scenariosDir = join(spec.specDir, "scenarios");
     let matched = false;
     const matchedFiles = [];
+    if (!isRoute) {
+      const owned = Array.isArray(spec.state?.ownedPaths) ? spec.state.ownedPaths : [];
+      if (owned.length > 0 && matchesPathPatterns(cleanTarget, owned)) {
+        matched = true;
+        matchedFiles.push("ownedPaths");
+      }
+    }
     if (existsSync(scenariosDir)) {
       const files = readdirSync(scenariosDir).filter((f) => f.endsWith(".feature"));
       for (const f of files) {

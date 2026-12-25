@@ -3,6 +3,11 @@ import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { generateCiConfig, VALID_CI_PROVIDERS } from "../scripts/lib/ci-gen.mjs";
+import {
+  FOUNDATION_SLUGS,
+  parseFoundationsFlag,
+  scaffoldFoundationSpecs,
+} from "../scripts/lib/foundations.mjs";
 import { syncIdeTargets, VALID_IDE_TARGETS } from "../scripts/lib/ide-sync.mjs";
 import { syncPluginsJson } from "../scripts/lib/plugins-cli.mjs";
 import {
@@ -14,10 +19,12 @@ import {
 } from "../scripts/lib/presets.mjs";
 import { VALID_PROFILES } from "../scripts/lib/profiles.mjs";
 import {
+  buildContextMap,
   CURRENT_CONFIG_SCHEMA_VERSION,
   deriveIdPrefix,
   LEDGER_HEADERS,
   readJsonSafe,
+  renderContextMapMarkdown,
   writeJsonSafe,
 } from "../scripts/lib/sdd-utils.mjs";
 
@@ -90,6 +97,8 @@ Options:
   --ide <list>            Comma-separated IDE targets (${VALID_IDE_TARGETS.join(", ")})
   --ci <provider>         Generate CI config (${VALID_CI_PROVIDERS.join(" | ")})
   --allow-custom-lang     Allow custom language identifiers not in built-in presets
+  --foundations <list>    Comma-separated foundation specs (${FOUNDATION_SLUGS.join(", ")}, all)
+  --no-foundations        Skip default foundation specs and disable foundation discovery
   --discover              Run \`sdd discover --scan\` immediately after setup
   --no-pkg-script         Do not add "sdd" script to target package.json
   -i, --interactive       3-question guided setup using detected defaults
@@ -117,6 +126,8 @@ function parseArgs(argv) {
     ideRaw: null,
     ciProvider: null,
     allowCustomLang: false,
+    foundationsRaw: null,
+    noFoundations: false,
     discover: false,
     noPkgScript: false,
     mode: "advisory",
@@ -159,6 +170,11 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === "--allow-custom-lang") {
       options.allowCustomLang = true;
+    } else if (token === "--foundations" && argv[i + 1]) {
+      options.foundationsRaw = argv[i + 1];
+      i += 1;
+    } else if (token === "--no-foundations") {
+      options.noFoundations = true;
     } else if (token === "--discover") {
       options.discover = true;
     } else if (token === "--no-pkg-script") {
@@ -393,6 +409,12 @@ async function main() {
   }
 
   const coreEnabled = parsePluginsFlag(opts.pluginsRaw);
+  const parsedFoundations = opts.noFoundations ? false : parseFoundationsFlag(opts.foundationsRaw);
+  const foundationsConfig = opts.noFoundations
+    ? false
+    : Array.isArray(parsedFoundations)
+      ? parsedFoundations
+      : "auto";
 
   installCoreEngine(repoDir, { refresh: opts.force });
 
@@ -453,6 +475,10 @@ async function main() {
         coreEnabled,
         projectDisabled: [],
       },
+      discovery: {
+        foundations: foundationsConfig,
+        customFoundations: [],
+      },
       guard: {
         mode: opts.profile === "strict" ? "strict" : mode,
         protectedPaths,
@@ -502,6 +528,21 @@ async function main() {
     });
   }
 
+  let foundationSummary = "disabled";
+  if (!opts.noFoundations) {
+    const foundationResult = scaffoldFoundationSpecs(repoDir, activeConfig, {
+      force: opts.force,
+      foundations: Array.isArray(parsedFoundations) ? parsedFoundations : undefined,
+      coreDir: CORE_SOURCE_DIR,
+    });
+    const contextMap = buildContextMap(repoDir, activeConfig);
+    writeFileSync(join(projectDir, "context-map.md"), renderContextMapMarkdown(contextMap), "utf8");
+    foundationSummary =
+      foundationResult.createdSpecs.length > 0
+        ? `${foundationResult.createdSpecs.join(", ")}`
+        : `${foundationResult.skippedSpecs.length} existing (preserved)`;
+  }
+
   if (!opts.noPkgScript) {
     const pkgPath = join(repoDir, "package.json");
     if (existsSync(pkgPath)) {
@@ -543,12 +584,13 @@ async function main() {
 
   const lines = [
     `Initialized sdd-kit in ${sddDir}`,
-    `  Prefix:    ${idPrefix} | Languages: ${languages.join(", ") || "unspecified"} | Adapter: ${adapter} | Mode: ${mode}`,
-    `  Protected: ${protectedPaths.join(", ")}`,
-    `  Verify:    ${conventions.verifyCommands.length > 0 ? conventions.verifyCommands.join(" ; ") : "(none configured)"}`,
-    `  Next:      node .sdd/core/scripts/sdd.mjs discover --scan`,
-    `  Next:      node .sdd/core/scripts/sdd.mjs explain`,
-    `  Next:      node .sdd/core/scripts/sdd.mjs budget`,
+    `  Prefix:      ${idPrefix} | Languages: ${languages.join(", ") || "unspecified"} | Adapter: ${adapter} | Mode: ${mode}`,
+    `  Foundations: ${foundationSummary}`,
+    `  Protected:   ${protectedPaths.join(", ")}`,
+    `  Verify:      ${conventions.verifyCommands.length > 0 ? conventions.verifyCommands.join(" ; ") : "(none configured)"}`,
+    `  Next:        node .sdd/core/scripts/sdd.mjs discover --scan`,
+    `  Next:        node .sdd/core/scripts/sdd.mjs explain`,
+    `  Next:        node .sdd/core/scripts/sdd.mjs budget`,
   ];
   for (const step of nextSteps) {
     lines.push(`  Next:      ${step}`);

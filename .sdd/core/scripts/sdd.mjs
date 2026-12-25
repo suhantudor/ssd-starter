@@ -7,6 +7,17 @@ import { generateCiConfig } from "./lib/ci-gen.mjs";
 import { COMMAND_GROUPS, formatCommandHelp, formatHelpOverview, listCommandNames } from "./lib/commands.mjs";
 import { runDiscover } from "./lib/discover.mjs";
 import { runExplain } from "./lib/explain.mjs";
+import {
+  DEFAULT_SURFACE_TEMPLATE_MAP,
+  ensureScopeTag,
+  formatOwnedFilesMarkdown,
+  getAllFoundationDefs,
+  isFoundationSpec,
+  resolveCoreTemplateFile,
+  resolveFoundationDefs,
+  resolveFoundationTemplateDir,
+  scanFoundationFiles,
+} from "./lib/foundations.mjs";
 import { syncIdeTargets } from "./lib/ide-sync.mjs";
 import { discoverPlugins, runPluginCli, runPluginLifecycleHooks } from "./lib/plugins-cli.mjs";
 import {
@@ -107,27 +118,10 @@ function resolveTargetSpec(workspaceDir, config, specFlag) {
   throw new Error("No active spec found. Pass --spec <ID-or-dir> or run `sdd new <slug>`.");
 }
 
-const SURFACE_TEMPLATE_MAP = {
-  api: { template: "feature.feature", filename: "api.feature" },
-  ui: { template: "ui.feature", filename: "ui.feature" },
-  flows: { template: "flows.feature", filename: "flows.feature" },
-  webhooks: { template: "webhooks.feature", filename: "webhooks.feature" },
-  security: { template: "security.feature", filename: "security.feature" },
-  integrations: { template: "integrations.feature", filename: "integrations.feature" },
-  cli: { template: "cli.feature", filename: "cli.feature" },
-  a11y: { template: "a11y.feature", filename: "a11y.feature" },
-  seo: { template: "seo.feature", filename: "seo.feature" },
-  mobile: { template: "mobile.feature", filename: "mobile.feature" },
-  data: { template: "data.feature", filename: "data.feature" },
-  infra: { template: "infra.feature", filename: "infra.feature" },
-};
+const SURFACE_TEMPLATE_MAP = { ...DEFAULT_SURFACE_TEMPLATE_MAP };
 
 function resolveTemplatePath(workspaceDir, fileName) {
-  const projectOverride = join(workspaceDir, ".sdd", "project", "templates", fileName);
-  if (existsSync(projectOverride)) {
-    return projectOverride;
-  }
-  return join(PLUGIN_ROOT, "templates", fileName);
+  return resolveCoreTemplateFile(workspaceDir, fileName, PLUGIN_ROOT);
 }
 
 function getSurfaceTemplateMap(config) {
@@ -166,13 +160,28 @@ function parseSurfacesFlag(rawSurfaces, surfaceMap, defaultList = ["api"]) {
 }
 
 function cmdNew(workspaceDir, config, args, flags) {
-  if (args.length === 0) {
+  const templateName = typeof flags.template === "string" ? flags.template.trim().toLowerCase() : "";
+  if (args.length === 0 && !templateName) {
     throw new Error(
-      'Usage: sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--type feature|bugfix|hotfix|refactor|spike|chore] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]',
+      `Usage: sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type ${VALID_SPEC_TYPES.join("|")}] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]`,
     );
   }
   const surfaceMap = getSurfaceTemplateMap(config);
-  const specType = typeof flags.type === "string" ? flags.type.trim().toLowerCase() : "feature";
+  let templateDir = null;
+  let templateDef = null;
+  if (templateName) {
+    templateDir = resolveFoundationTemplateDir(workspaceDir, templateName, PLUGIN_ROOT);
+    if (!templateDir) {
+      const validTemplates = getAllFoundationDefs(config.discovery?.customFoundations).map((d) => d.slug);
+      throw new Error(
+        `Unknown template "${templateName}". Available foundation templates: ${validTemplates.join(", ") || "environments, devops, database, backend, frontend"}.`,
+      );
+    }
+    templateDef = getAllFoundationDefs(config.discovery?.customFoundations).find((d) => d.slug === templateName) || null;
+  }
+
+  const defaultType = templateName ? "foundation" : "feature";
+  const specType = typeof flags.type === "string" ? flags.type.trim().toLowerCase() : defaultType;
   if (!VALID_SPEC_TYPES.includes(specType)) {
     throw new Error(`Unsupported spec type "${specType}". Valid values: ${VALID_SPEC_TYPES.join(", ")}`);
   }
@@ -181,9 +190,14 @@ function cmdNew(workspaceDir, config, args, flags) {
   const wsPrefix = wsName && config.workspaces?.[wsName]?.idPrefix ? String(config.workspaces[wsName].idPrefix) : "";
   const hasExplicitId = args.length >= 2;
   const specId = hasExplicitId ? args[0].trim().toUpperCase() : nextSpecId(workspaceDir, config, wsPrefix);
-  const featureSlug = (hasExplicitId ? args[1] : args[0]).toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  const rawSlug = hasExplicitId ? args[1] : args[0] || templateName;
+  const featureSlug = String(rawSlug).toLowerCase().replace(/[^a-z0-9-]+/g, "-");
 
-  const defaultSurfaces = isScenariosRequired(config, { type: specType }) ? ["api"] : [];
+  const defaultSurfaces = templateDef?.surfaces
+    ? [...templateDef.surfaces]
+    : isScenariosRequired(config, { type: specType })
+      ? ["api"]
+      : [];
   const surfaces = parseSurfacesFlag(flags.surfaces, surfaceMap, defaultSurfaces);
   const budgetConfig = loadBudgetConfig(workspaceDir, config);
   const budgetUsd = flags.budget ? Number(flags.budget) : budgetConfig.defaults.budgetUsd;
@@ -204,6 +218,12 @@ function cmdNew(workspaceDir, config, args, flags) {
     }
   }
 
+  let ownedPaths = [];
+  if (templateDef) {
+    const scan = scanFoundationFiles(workspaceDir, config, [templateDef]);
+    ownedPaths = scan.foundations[0]?.detectedFiles || [];
+  }
+
   mkdirSync(join(specDir, "scenarios"), { recursive: true });
   const tags =
     typeof flags.tags === "string"
@@ -212,15 +232,22 @@ function cmdNew(workspaceDir, config, args, flags) {
           .map((t) => t.trim())
           .filter(Boolean)
       : [];
+  const domainValue =
+    typeof flags.domain === "string" && flags.domain.trim()
+      ? flags.domain.trim()
+      : templateName
+        ? "foundation"
+        : "";
 
   const state = {
     specId,
     featureSlug,
     type: specType,
-    ...(typeof flags.domain === "string" && flags.domain.trim() ? { domain: flags.domain.trim() } : {}),
+    ...(domainValue ? { domain: domainValue } : {}),
     ...(typeof flags.owner === "string" && flags.owner.trim() ? { owner: flags.owner.trim() } : {}),
     ...(wsName ? { workspace: wsName } : {}),
     ...(tags.length > 0 ? { tags } : {}),
+    ...(ownedPaths.length > 0 || templateDef ? { ownedPaths } : {}),
     active: true,
     phase: "SPEC",
     approved: false,
@@ -235,19 +262,30 @@ function cmdNew(workspaceDir, config, args, flags) {
   writeJsonSafe(join(specDir, "state.json"), state);
   upsertSpecBudget(workspaceDir, config, specId, budgetUsd);
 
-  const title = typeof flags.title === "string" ? flags.title : featureSlug.replaceAll("-", " ");
-  const specTemplate = readFileSync(resolveTemplatePath(workspaceDir, "spec.md"), "utf8");
-  const specMd = specTemplate.replaceAll("<ID>", specId).replaceAll("<Feature Title>", title);
+  const title =
+    typeof flags.title === "string"
+      ? flags.title
+      : templateDef?.title || featureSlug.replaceAll("-", " ");
+  const specTplPath = templateDir ? join(templateDir, "spec.md") : resolveTemplatePath(workspaceDir, "spec.md");
+  const specTemplate = readFileSync(specTplPath, "utf8");
+  const specMd = specTemplate
+    .replaceAll("<ID>", specId)
+    .replaceAll("<Feature Title>", title)
+    .replaceAll("<Owned Files>", formatOwnedFilesMarkdown(ownedPaths));
   writeFileSync(join(specDir, "spec.md"), specMd, "utf8");
 
-  const tasksTemplatePath = resolveTemplatePath(workspaceDir, "tasks.md");
+  const tasksTemplatePath =
+    templateDir && existsSync(join(templateDir, "tasks.md"))
+      ? join(templateDir, "tasks.md")
+      : resolveTemplatePath(workspaceDir, "tasks.md");
   if (existsSync(tasksTemplatePath)) {
     const tasksTemplate = readFileSync(tasksTemplatePath, "utf8");
     const tasksMd = tasksTemplate.replaceAll("<ID>", specId).replaceAll("<Feature Title>", title);
     writeFileSync(join(specDir, "tasks.md"), tasksMd, "utf8");
   }
 
-  const defaultScope = Array.isArray(config.bdd?.scopes) && config.bdd.scopes[0] ? config.bdd.scopes[0] : "@web";
+  const allowedScopes = Array.isArray(config.bdd?.scopes) ? config.bdd.scopes : [];
+  const defaultScope = allowedScopes[0] || "@web";
   const createdFiles = [];
   for (const surface of surfaces) {
     const { template, filename } = surfaceMap[surface];
@@ -255,11 +293,10 @@ function cmdNew(workspaceDir, config, args, flags) {
     if (!existsSync(tplPath)) {
       throw new Error(`Template file not found for surface "${surface}": ${template}`);
     }
-    const featureTemplate = readFileSync(tplPath, "utf8");
-    const featureText = featureTemplate
-      .replaceAll("@web", defaultScope)
+    const featureTemplate = readFileSync(tplPath, "utf8")
       .replaceAll("<ID>", specId)
       .replaceAll("<Feature Title>", title);
+    const featureText = ensureScopeTag(featureTemplate, allowedScopes, defaultScope);
     writeFileSync(join(specDir, "scenarios", filename), featureText, "utf8");
     createdFiles.push(filename);
   }
@@ -449,6 +486,7 @@ function cmdTree(workspaceDir, config, flags) {
             phase: s.state.phase,
             archived: Boolean(s.archived),
             tags: Array.isArray(s.state.tags) ? s.state.tags : [],
+            ownedPaths: Array.isArray(s.state.ownedPaths) ? s.state.ownedPaths : [],
             tasks: parseTasksFile(s.specDir).items,
           })),
         },
@@ -462,28 +500,44 @@ function cmdTree(workspaceDir, config, flags) {
   const lines = [`${config.projectName || basename(workspaceDir)} (prefix: ${resolveIdPrefix(config)}, profile: ${config.profile || "standard"})`];
   const currency = loadBudgetConfig(workspaceDir, config).currency || "USD";
   const fmt2 = (v) => formatCurrency(v, currency, 2);
-  specs.forEach((s, idx) => {
-    const isLast = idx === specs.length - 1;
-    const branch = isLast ? "└──" : "├──";
-    const srep = readJsonSafe(join(s.specDir, "expense-report.json"), null);
-    const sb = resolveSpecBudget(workspaceDir, config, s.state.specId, s.state);
-    const sbudget = showBudget ? `  [${fmt2(srep?.totals?.costUsd ?? 0)} / ${fmt2(sb.budgetUsd)}]` : "";
-    const tasks = parseTasksFile(s.specDir);
-    const meta = [];
-    if (s.state.domain) meta.push(s.state.domain);
-    if (s.archived) meta.push("archived");
-    const metaStr = meta.length > 0 ? `, ${meta.join(", ")}` : "";
-    lines.push(`${branch} ${s.state.specId} (${s.state.featureSlug}${metaStr}) [${s.state.phase}] (${tasks.completed}/${tasks.total} tasks)${sbudget}`);
-    if (showTasks && tasks.items.length > 0) {
-      const pad = isLast ? "    " : "│   ";
-      for (const t of tasks.items) {
-        const typeLabel = t.typeLabel || `[${workItemTypeLabel(t.type)}]`;
-        lines.push(
-          `${pad}${t.done ? "[x]" : "[ ]"} ${t.id} [${typeLabel}]${t.tag ? ` [${t.tag}]` : ""}: ${t.title}`,
-        );
+
+  const renderGroup = (groupSpecs, indent = "") => {
+    groupSpecs.forEach((s, idx) => {
+      const isLast = idx === groupSpecs.length - 1;
+      const branch = isLast ? "└──" : "├──";
+      const srep = readJsonSafe(join(s.specDir, "expense-report.json"), null);
+      const sb = resolveSpecBudget(workspaceDir, config, s.state.specId, s.state);
+      const sbudget = showBudget ? `  [${fmt2(srep?.totals?.costUsd ?? 0)} / ${fmt2(sb.budgetUsd)}]` : "";
+      const tasks = parseTasksFile(s.specDir);
+      const meta = [];
+      if (s.state.domain && !isFoundationSpec(s)) meta.push(s.state.domain);
+      if (s.archived) meta.push("archived");
+      const metaStr = meta.length > 0 ? `, ${meta.join(", ")}` : "";
+      lines.push(`${indent}${branch} ${s.state.specId} (${s.state.featureSlug}${metaStr}) [${s.state.phase}] (${tasks.completed}/${tasks.total} tasks)${sbudget}`);
+      if (showTasks && tasks.items.length > 0) {
+        const pad = `${indent}${isLast ? "    " : "│   "}`;
+        for (const t of tasks.items) {
+          const typeLabel = t.typeLabel || `[${workItemTypeLabel(t.type)}]`;
+          lines.push(
+            `${pad}${t.done ? "[x]" : "[ ]"} ${t.id} [${typeLabel}]${t.tag ? ` [${t.tag}]` : ""}: ${t.title}`,
+          );
+        }
       }
+    });
+  };
+
+  const foundationSpecs = specs.filter((s) => isFoundationSpec(s));
+  const featureSpecs = specs.filter((s) => !isFoundationSpec(s));
+  if (foundationSpecs.length > 0) {
+    lines.push(`Foundations (${foundationSpecs.length})`);
+    renderGroup(foundationSpecs, "  ");
+    if (featureSpecs.length > 0) {
+      lines.push(`Features (${featureSpecs.length})`);
+      renderGroup(featureSpecs, "  ");
     }
-  });
+  } else {
+    renderGroup(specs, "");
+  }
 
   const adhocRep = readJsonSafe(resolveAdhocExpensePath(workspaceDir), null);
   if (showBudget && adhocRep) {
@@ -757,6 +811,15 @@ function cmdDoctor(workspaceDir, config, flags) {
   const specs = listAllSpecs(workspaceDir, config);
   const drifted = specs.filter((s) => checkSpecDrift(s.specDir, s.state).drifted);
   check("spec-drift", drifted.length === 0, drifted.length === 0 ? "Clean" : `${drifted.length} drifted: ${drifted.map((d) => d.state.specId).join(", ")}`);
+  const expectedFoundations = resolveFoundationDefs(config);
+  if (expectedFoundations.length === 0) {
+    check("foundations", true, "disabled");
+  } else {
+    const presentFoundations = expectedFoundations.filter((def) =>
+      specs.some((s) => isFoundationSpec(s) && String(s.state?.featureSlug || "").toLowerCase() === def.slug),
+    );
+    check("foundations", true, `${presentFoundations.length}/${expectedFoundations.length} foundation specs present`);
+  }
   check("specs", true, `${specs.length} spec(s) in ${config.specsDir || ".sdd/project/specs"}`);
 
   if (flags.json) {

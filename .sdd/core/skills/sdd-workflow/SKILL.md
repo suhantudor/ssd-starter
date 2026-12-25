@@ -21,7 +21,7 @@ npx github:suhantudor/ssd-starter upgrade-core
 ## Structure & Agent-Managed Spec Binding
 
 - **Profiles**: `lite` (`SPEC -> BUILD -> VERIFY -> DONE`), `standard` (default 6-phase), `strict` (adds `SECURITY_REVIEW`, transition checks, strict + shell-write guards).
-- **Specs** (`.sdd/project/specs/<ID>-<slug>/`): supports `--type feature|bugfix|hotfix|refactor|spike|chore`, `--domain`, `--owner`, `--tags`, `--workspace`, `.sdd/project/templates/` overrides, and `sdd archive <ID>`.
+- **Specs** (`.sdd/project/specs/<ID>-<slug>/`): supports `--type feature|bugfix|hotfix|refactor|spike|chore|foundation`, `--template environments|devops|database|backend|frontend`, `--domain`, `--owner`, `--tags`, `--workspace`, `ownedPaths`, `.sdd/project/templates/` overrides, and `sdd archive <ID>`. Default `init` scaffolds the 5 foundation specs (`001`–`005`) unless `--no-foundations` is passed.
 - **Tasks** (`T1`, `T2`, ...): dependency-ordered slices inside `tasks.md` with per-task spend attribution (`byTask[]`).
 - **Agent-Managed Spec Binding**: New conversations start in Free-Form mode. The agent decides whether a request matches a spec, asks the user only if so, and binds the session internally via MCP `sdd_focus` or `sdd focus`.
 

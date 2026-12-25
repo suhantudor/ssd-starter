@@ -440,7 +440,7 @@ function testTasksAndBudgetCli() {
   const dir = mkdtempSync(join(tmpdir(), "sdd-tasks-budget-"));
   try {
     writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
-    runCli("init.mjs", ["--dir", dir, "--prefix", "ACME"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "ACME", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
 
     // Auto-generates ACME-001 when ID is omitted
@@ -518,7 +518,7 @@ function testSessionFocusAndFreeForm() {
     const freeTx = join(freeArt, ".system_generated", "logs", "transcript.jsonl");
     mkdirSync(join(freeArt, ".system_generated", "logs"), { recursive: true });
     writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
-    runCli("init.mjs", ["--dir", dir, "--prefix", "APP"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "APP", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
 
     runCli("sdd.mjs", ["new", "APP-001", "capped-spec", "--budget", "0.10", "--dir", dir], dir, coreRoot);
@@ -594,22 +594,181 @@ function testDiscoverSpecs() {
     const coreRoot = join(dir, ".sdd", "core");
 
     const scanJson = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", dir], dir, coreRoot));
-    expectEqual(scanJson.specs.length, 1, "discover clusters route+schema+service into 1 spec");
-    expectEqual(scanJson.specs[0].specId, "DSC-001", "discover assigns prefixed spec ID");
+    expectEqual(scanJson.foundations.length, 5, "discover returns 5 default foundation specs");
+    expectEqual(scanJson.specs.length, 6, "discover returns 5 foundations + 1 domain spec");
+    const plansSpec = scanJson.specs.find((s) => s.slug === "plans");
+    expectTrue(Boolean(plansSpec), "discover clusters route+schema+service into plans spec");
+    expectEqual(plansSpec.specId, "DSC-006", "discover assigns product domain after 001-005 foundations");
 
     runCli("sdd.mjs", ["discover", "--scaffold", "--dir", dir], dir, coreRoot);
-    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "DSC-001-plans", "state.json")), true, "discover --scaffold creates spec under specs/");
-    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "DSC-001-plans", "scenarios", "api.feature")), true, "discover --scaffold creates api.feature");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "DSC-006-plans", "state.json")), true, "discover --scaffold creates domain spec at 006 under specs/");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "DSC-006-plans", "scenarios", "api.feature")), true, "discover --scaffold creates api.feature");
 
     const routeExplain = runCli("sdd.mjs", ["explain", "/api/plans", "--dir", dir], dir, coreRoot);
-    expectMatch(routeExplain, /DSC-001/, "explain /api/plans finds owning spec");
+    expectMatch(routeExplain, /DSC-006/, "explain /api/plans finds owning spec");
 
     mkdirSync(join(dir, "src", "app", "api", "invoices"), { recursive: true });
     writeFileSync(join(dir, "src", "app", "api", "invoices", "route.ts"), "export function GET() {}\n");
+    mkdirSync(join(dir, "terraform"), { recursive: true });
+    writeFileSync(join(dir, "terraform", "main.tf"), "# infra\n");
     const diffJson = JSON.parse(runCli("sdd.mjs", ["discover", "--diff", "--json", "--dir", dir], dir, coreRoot));
     expectEqual(diffJson.uncoveredRoutes.length, 1, "discover --diff detects newly added uncovered route");
+    expectEqual(diffJson.uncoveredFoundationFiles.length, 1, "discover --diff detects newly added uncovered foundation file");
+    expectEqual(diffJson.uncoveredFoundationFiles[0].foundation, "devops", "uncovered foundation file maps to devops");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function testFoundationSpecs() {
+  const dir = mkdtempSync(join(tmpdir(), "sdd-foundations-"));
+  const subDir = mkdtempSync(join(tmpdir(), "sdd-foundations-subset-"));
+  const offDir = mkdtempSync(join(tmpdir(), "sdd-foundations-off-"));
+  try {
+    // Seed realistic files across all 5 foundations + /health + a vertical domain
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(dir, "src", "app", "api", "health"), { recursive: true });
+    mkdirSync(join(dir, "src", "app", "api", "orders"), { recursive: true });
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, ".env.example"), "NODE_ENV=development\nDATABASE_URL=\n");
+    writeFileSync(join(dir, ".github", "workflows", "ci.yml"), "name: CI\n");
+    writeFileSync(join(dir, "Dockerfile"), "FROM node:20-alpine\n");
+    writeFileSync(join(dir, "drizzle.config.ts"), "export default {};\n");
+    writeFileSync(join(dir, "src", "db", "index.ts"), "export const db = {};\n");
+    writeFileSync(join(dir, "src", "middleware.ts"), "export function middleware() {}\n");
+    writeFileSync(join(dir, "src", "app", "api", "health", "route.ts"), "export function GET() {}\n");
+    writeFileSync(join(dir, "src", "app", "api", "orders", "route.ts"), "export function GET() {}\n");
+    writeFileSync(join(dir, "next.config.ts"), "export default {};\n");
+    writeFileSync(join(dir, "src", "app", "layout.tsx"), "export default function Layout() {}\n");
+    writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
+
+    runCli("init.mjs", ["--dir", dir, "--prefix", "FND"]);
+    const coreRoot = join(dir, ".sdd", "core");
+
+    // 1. All 5 foundation specs exist with type/domain foundation and pre-scanned ownedPaths
+    const expected = [
+      ["FND-001-environments", ".env.example"],
+      ["FND-002-devops", "Dockerfile"],
+      ["FND-003-database", "drizzle.config.ts"],
+      ["FND-004-backend", "src/middleware.ts"],
+      ["FND-005-frontend", "next.config.ts"],
+    ];
+    for (const [folder, expectedFile] of expected) {
+      const stPath = join(dir, ".sdd", "project", "specs", folder, "state.json");
+      expectEqual(existsSync(stPath), true, `Default init scaffolds ${folder}`);
+      const st = JSON.parse(readFileSync(stPath, "utf8"));
+      expectEqual(st.type, "foundation", `${folder} type is foundation`);
+      expectEqual(st.domain, "foundation", `${folder} domain is foundation`);
+      expectTrue(st.ownedPaths.includes(expectedFile), `${folder} ownedPaths includes ${expectedFile}`);
+    }
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "FND-002-devops", "scenarios", "infra.feature")), true, "FND-002-devops scaffolds infra.feature");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "FND-002-devops", "scenarios", "ci-cd.feature")), true, "FND-002-devops scaffolds ci-cd.feature");
+    for (const feFile of ["ui.feature", "a11y.feature", "responsive.feature", "resilience.feature", "performance.feature"]) {
+      expectEqual(
+        existsSync(join(dir, ".sdd", "project", "specs", "FND-005-frontend", "scenarios", feFile)),
+        true,
+        `FND-005-frontend scaffolds ${feFile}`,
+      );
+    }
+
+    // 2. Doctor & CI gate pass out of the box on default foundation specs
+    const doctorJson = JSON.parse(runCli("sdd.mjs", ["doctor", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(doctorJson.ok, true, "doctor passes with default foundation specs");
+    const fndCheck = doctorJson.checks.find((c) => c.name === "foundations");
+    expectMatch(fndCheck.detail, /5\/5 foundation specs present/, "doctor reports 5/5 foundation specs");
+    runCli("ci-check.mjs", ["--dir", dir], dir, coreRoot);
+
+    // 3. sdd explain resolves files via ownedPaths
+    const expDocker = JSON.parse(runCli("sdd.mjs", ["explain", "Dockerfile", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(expDocker.owners[0].id, "FND-002", "explain Dockerfile resolves to FND-002");
+    expectTrue(expDocker.owners[0].files.includes("ownedPaths"), "explain matched via ownedPaths");
+    const expEnv = JSON.parse(runCli("sdd.mjs", ["explain", ".env.example", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(expEnv.owners[0].id, "FND-001", "explain .env.example resolves to FND-001");
+    const expDrizzle = JSON.parse(runCli("sdd.mjs", ["explain", "drizzle.config.ts", "--json", "--dir", dir], dir, coreRoot));
+    expectEqual(expDrizzle.owners[0].id, "FND-003", "explain drizzle.config.ts resolves to FND-003");
+
+    // 4. discover --scan excludes /health from Pass 2 and assigns orders to FND-006
+    const scanJson = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", dir], dir, coreRoot));
+    const domainSpecs = scanJson.specs.filter((s) => s.type !== "foundation");
+    expectEqual(domainSpecs.length, 1, "Pass 2 excludes /health and emits only orders domain");
+    expectEqual(domainSpecs[0].specId, "FND-006", "orders domain assigned FND-006");
+    expectEqual(domainSpecs[0].slug, "orders", "orders domain slug");
+
+    // 5. discover --scaffold creates FND-006-orders without clobbering FND-001..FND-005
+    const fnd2StatePath = join(dir, ".sdd", "project", "specs", "FND-002-devops", "state.json");
+    const fnd2Before = readFileSync(fnd2StatePath, "utf8");
+    runCli("sdd.mjs", ["discover", "--scaffold", "--dir", dir], dir, coreRoot);
+    expectEqual(readFileSync(fnd2StatePath, "utf8"), fnd2Before, "discover --scaffold preserves existing foundation spec");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "FND-006-orders", "state.json")), true, "discover --scaffold creates FND-006-orders");
+
+    const ctxMd = readFileSync(join(dir, ".sdd", "project", "context-map.md"), "utf8");
+    expectMatch(ctxMd, /## Foundation Specs/, "context-map.md includes Foundation Specs section");
+    expectTrue(ctxMd.indexOf("## Foundation Specs") < ctxMd.indexOf("## Spec Ownership Directory"), "Foundation Specs appears before Spec Ownership Directory");
+
+    // 6. sdd tree groups Foundations (5) and Features (1)
+    const treeOut = runCli("sdd.mjs", ["tree", "--dir", dir], dir, coreRoot);
+    expectMatch(treeOut, /Foundations \(5\)/, "tree groups Foundations (5)");
+    expectMatch(treeOut, /Features \(1\)/, "tree groups Features (1)");
+
+    // 7. discover --diff detects newly added terraform/main.tf mapped to FND-002
+    mkdirSync(join(dir, "terraform"), { recursive: true });
+    writeFileSync(join(dir, "terraform", "main.tf"), "terraform {}\n");
+    const diffJson = JSON.parse(runCli("sdd.mjs", ["discover", "--diff", "--json", "--dir", dir], dir, coreRoot));
+    const tfHit = diffJson.uncoveredFoundationFiles.find((u) => u.file === "terraform/main.tf");
+    expectTrue(Boolean(tfHit), "discover --diff flags terraform/main.tf");
+    expectEqual(tfHit.specId, "FND-002", "terraform/main.tf mapped to FND-002");
+
+    // 8. sdd change works on foundation spec
+    runCli("sdd.mjs", ["change", "FND-002", "--type", "chore", "--title", "Add Terraform module", "--dir", dir], dir, coreRoot);
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "FND-002-devops", "changes.md")), true, "sdd change creates changes.md on foundation spec");
+
+    // 9. init --foundations subset and invalid rejection
+    runCli("init.mjs", ["--dir", subDir, "--prefix", "SUB", "--foundations", "environments,devops"]);
+    const subCore = join(subDir, ".sdd", "core");
+    expectEqual(existsSync(join(subDir, ".sdd", "project", "specs", "SUB-001-environments", "state.json")), true, "subset creates environments");
+    expectEqual(existsSync(join(subDir, ".sdd", "project", "specs", "SUB-002-devops", "state.json")), true, "subset creates devops");
+    expectEqual(existsSync(join(subDir, ".sdd", "project", "specs", "SUB-003-database", "state.json")), false, "subset skips database");
+
+    let invalidRejected = false;
+    try {
+      runCli("init.mjs", ["--dir", subDir, "--foundations", "nonexistent"]);
+    } catch {
+      invalidRejected = true;
+    }
+    expectEqual(invalidRejected, true, "init rejects unknown foundation slug");
+
+    // 10. sdd new --template works and rejects unknown templates
+    runCli("sdd.mjs", ["new", "--template", "database", "--dir", subDir], subDir, subCore);
+    expectEqual(existsSync(join(subDir, ".sdd", "project", "specs", "SUB-003-database", "scenarios", "database.feature")), true, "sdd new --template database creates database.feature");
+    // Verify grouped core templates layout and backward-compatible project overrides
+    expectEqual(existsSync(join(subCore, "templates", "foundations")), false, "templates/foundations directory removed");
+    expectEqual(existsSync(join(subCore, "templates", "backend", "api.feature")), true, "grouped backend/api.feature exists");
+    mkdirSync(join(subDir, ".sdd", "project", "templates", "devops"), { recursive: true });
+    writeFileSync(join(subDir, ".sdd", "project", "templates", "devops", "infra.feature"), "@web @infra @spec:<ID>\nFeature: Grouped Override <Feature Title>\n\n  @happy-path\n  Scenario: Custom grouped infra\n    Given a grouped override\n    Then it is used\n");
+    writeFileSync(join(subDir, ".sdd", "project", "templates", "ui.feature"), "@web @ui @spec:<ID>\nFeature: Flat Override <Feature Title>\n\n  @happy-path\n  Scenario: Custom flat ui\n    Given a flat override\n    Then it is used\n");
+    runCli("sdd.mjs", ["new", "override-check", "--surfaces", "infra,ui,theming,i18n", "--dir", subDir], subDir, subCore);
+    expectMatch(readFileSync(join(subDir, ".sdd", "project", "specs", "SUB-004-override-check", "scenarios", "infra.feature"), "utf8"), /Grouped Override/, "grouped project template override works");
+    expectMatch(readFileSync(join(subDir, ".sdd", "project", "specs", "SUB-004-override-check", "scenarios", "ui.feature"), "utf8"), /Flat Override/, "flat project template override stays backward-compatible");
+    expectEqual(existsSync(join(subDir, ".sdd", "project", "specs", "SUB-004-override-check", "scenarios", "theming.feature")), true, "on-demand theming surface generates theming.feature");
+    expectEqual(existsSync(join(subDir, ".sdd", "project", "specs", "SUB-004-override-check", "scenarios", "i18n.feature")), true, "on-demand i18n surface generates i18n.feature");
+    let badTplRejected = false;
+    try {
+      runCli("sdd.mjs", ["new", "bad", "--template", "unknown-tpl", "--dir", subDir], subDir, subCore);
+    } catch {
+      badTplRejected = true;
+    }
+    expectEqual(badTplRejected, true, "sdd new rejects unknown --template");
+
+    // 11. init --no-foundations disables foundation scaffolding & discovery
+    runCli("init.mjs", ["--dir", offDir, "--prefix", "OFF", "--no-foundations"]);
+    const offCfg = JSON.parse(readFileSync(join(offDir, ".sdd", "project", "config.json"), "utf8"));
+    expectEqual(offCfg.discovery.foundations, false, "--no-foundations sets discovery.foundations=false");
+    const offTree = JSON.parse(runCli("sdd.mjs", ["tree", "--json", "--dir", offDir], offDir, join(offDir, ".sdd", "core")));
+    expectEqual(offTree.specs.length, 0, "--no-foundations scaffolds 0 specs");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(subDir, { recursive: true, force: true });
+    rmSync(offDir, { recursive: true, force: true });
   }
 }
 
@@ -635,7 +794,7 @@ function testBudgetCalculationFixes() {
     mkdirSync(join(unboundArt, ".system_generated", "logs"), { recursive: true });
 
     writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
-    runCli("init.mjs", ["--dir", dir, "--prefix", "FIX"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "FIX", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
 
     runCli("sdd.mjs", ["new", "FIX-001", "calc-spec", "--budget", "0.20", "--dir", dir], dir, coreRoot);
@@ -862,7 +1021,7 @@ function testExpandedHooks() {
 
     // Initialize repo and test vendored hooks
     writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
-    runCli("init.mjs", ["--dir", dir, "--prefix", "HK"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "HK", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
     const convId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     const artDir = join(dir, "brain", convId);
@@ -968,7 +1127,7 @@ function testMcpServer() {
   const dir = mkdtempSync(join(tmpdir(), "sdd-mcp-"));
   try {
     writeFileSync(join(dir, "playwright.config.ts"), "export default {};\n");
-    runCli("init.mjs", ["--dir", dir, "--prefix", "MCP"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "MCP", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
     const serverPath = join(coreRoot, "mcp", "server.mjs");
 
@@ -1063,7 +1222,7 @@ function testPortableWorkflows() {
       "No .py files should exist under .sdd/core/workflows/",
     );
 
-    runCli("init.mjs", ["--dir", dir, "--prefix", "WF"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "WF", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
     expectEqual(
       findFilesByExt(join(coreRoot, "workflows"), ".py"),
@@ -1306,7 +1465,7 @@ function testPluginSystem() {
 function testV3GlobAndShellGuard() {
   const dir = mkdtempSync(join(tmpdir(), "sdd-v3-glob-"));
   try {
-    runCli("init.mjs", ["--dir", dir, "--prefix", "GLB", "--mode", "strict"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "GLB", "--mode", "strict", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
     const cfgPath = join(dir, ".sdd", "project", "config.json");
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
@@ -1371,7 +1530,7 @@ function testV3MultiFormatResultsAndScanners() {
     writeFileSync(join(dir, "schema.graphql"), `type Query {\n  viewer: String\n}\n`);
     writeFileSync(join(dir, "api.proto"), `service Billing {\n  rpc Charge(Req) returns (Res);\n}\n`);
 
-    runCli("init.mjs", ["--dir", dir, "--prefix", "PYA"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "PYA", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
     const cfg = JSON.parse(readFileSync(join(dir, ".sdd", "project", "config.json"), "utf8"));
     expectEqual(cfg.conventions.verifyCommands, ["uv run pytest"], "uv toolchain detected for Python");
@@ -1426,7 +1585,7 @@ function testV3ProfilesArchiveWorkflowsAndEcosystem() {
     writeFileSync(join(dir, "apps", "api", "go.mod"), "module api\n");
     writeFileSync(join(dir, "yarn.lock"), "");
 
-    runCli("init.mjs", ["--dir", dir, "--prefix", "MON", "--profile", "strict", "--ide", "claude-code,cursor,codex,copilot", "--ci", "gitlab"]);
+    runCli("init.mjs", ["--dir", dir, "--prefix", "MON", "--profile", "strict", "--ide", "claude-code,cursor,codex,copilot", "--ci", "gitlab", "--no-foundations"]);
     const coreRoot = join(dir, ".sdd", "core");
 
     // Monorepo language detection + IDE sync + CI gen
@@ -1534,7 +1693,7 @@ function testV3FullCoverageAudit() {
   {
     const dir = mkdtempSync(join(tmpdir(), "sdd-audit-budget-"));
     try {
-      runCli("init.mjs", ["--dir", dir, "--prefix", "AUD"]);
+      runCli("init.mjs", ["--dir", dir, "--prefix", "AUD", "--no-foundations"]);
       const coreRoot = join(dir, ".sdd", "core");
       const budgetPath = join(dir, ".sdd", "project", "budget.json");
       const bCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
@@ -1570,7 +1729,7 @@ function testV3FullCoverageAudit() {
   {
     const dir = mkdtempSync(join(tmpdir(), "sdd-audit-telemetry-"));
     try {
-      runCli("init.mjs", ["--dir", dir, "--prefix", "TEL"]);
+      runCli("init.mjs", ["--dir", dir, "--prefix", "TEL", "--no-foundations"]);
       const coreRoot = join(dir, ".sdd", "core");
       runCli("sdd.mjs", ["new", "TEL-001", "agents", "--dir", dir], dir, coreRoot);
       const specDir = join(dir, ".sdd", "project", "specs", "TEL-001-agents");
@@ -1601,7 +1760,7 @@ function testV3FullCoverageAudit() {
   {
     const dir = mkdtempSync(join(tmpdir(), "sdd-audit-gates-"));
     try {
-      runCli("init.mjs", ["--dir", dir, "--prefix", "GAT"]);
+      runCli("init.mjs", ["--dir", dir, "--prefix", "GAT", "--no-foundations"]);
       const coreRoot = join(dir, ".sdd", "core");
       const cfgPath = join(dir, ".sdd", "project", "config.json");
       const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
@@ -1661,7 +1820,7 @@ function testV3FullCoverageAudit() {
       writeFileSync(join(dir, "src", "cli.ts"), `program.command("deploy");\n`);
       writeFileSync(join(dir, "src", "events.ts"), `registerEvent("user.created");\n`);
 
-      runCli("init.mjs", ["--dir", dir, "--prefix", "SCN"]);
+      runCli("init.mjs", ["--dir", dir, "--prefix", "SCN", "--no-foundations"]);
       const coreRoot = join(dir, ".sdd", "core");
       const cfgPath = join(dir, ".sdd", "project", "config.json");
       const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
@@ -1958,7 +2117,7 @@ function testV3DeepAuditRegressions() {
   {
     const dir = mkdtempSync(join(tmpdir(), "sdd-deep-search-"));
     try {
-      runCli("init.mjs", ["--dir", dir, "--prefix", "SRC"]);
+      runCli("init.mjs", ["--dir", dir, "--prefix", "SRC", "--no-foundations"]);
       const coreRoot = join(dir, ".sdd", "core");
       const budgetPath = join(dir, ".sdd", "project", "budget.json");
       const bCfg = JSON.parse(readFileSync(budgetPath, "utf8"));
@@ -2014,6 +2173,7 @@ function main() {
   testTasksAndBudgetCli();
   testSessionFocusAndFreeForm();
   testDiscoverSpecs();
+  testFoundationSpecs();
   testBudgetCalculationFixes();
   testExpandedHooks();
   testMcpServer();

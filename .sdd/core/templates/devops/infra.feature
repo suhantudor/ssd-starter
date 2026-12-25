@@ -1,4 +1,4 @@
-@infra @spec:<ID>
+@web @infra @spec:<ID>
 Feature: <Feature Title> (Infrastructure)
 
   @happy-path

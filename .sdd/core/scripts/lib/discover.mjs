@@ -1,6 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 
+import { matchesPathPatterns } from "./glob.mjs";
+import {
+  isFoundationSpec,
+  resolveFoundationDefs,
+  scaffoldFoundationSpecs,
+  scanFoundationFiles,
+} from "./foundations.mjs";
 import {
   buildContextMap,
   discoverProjectRoutes,
@@ -257,6 +264,26 @@ export function scanCodebase(workspaceDir, projectConfig) {
   const authHints = detectAuthHints(workspaceDir);
   const docs = scanExistingDocs(workspaceDir);
 
+  // Pass 1: Foundation scanner
+  const foundationDefs = resolveFoundationDefs(projectConfig);
+  const { foundations: foundationSpecs, claimedFiles } = scanFoundationFiles(workspaceDir, projectConfig, foundationDefs);
+  const backendDef = foundationDefs.find((d) => d.slug === "backend");
+  const backendSpec = foundationSpecs.find((f) => f.slug === "backend");
+  const healthRe = backendDef?.healthRoutePattern || null;
+  if (backendSpec && healthRe) {
+    for (const r of routes) {
+      if (healthRe.test(String(r.route || ""))) {
+        backendSpec.routes.push(r);
+        if (r.file) {
+          claimedFiles.add(String(r.file).replaceAll("\\", "/"));
+        }
+      }
+    }
+  }
+
+  const isClaimed = (file) => claimedFiles.has(String(file || "").replaceAll("\\", "/"));
+
+  // Pass 2: Vertical domain scanner (excluding files claimed by foundations)
   const prefix = resolveIdPrefix(projectConfig);
   const clusters = new Map();
 
@@ -266,6 +293,8 @@ export function scanCodebase(workspaceDir, projectConfig) {
       clusters.set(key, {
         slug: key,
         title: toTitle(key),
+        type: "feature",
+        domain: key,
         routes: [],
         schemas: [],
         services: [],
@@ -277,33 +306,41 @@ export function scanCodebase(workspaceDir, projectConfig) {
   };
 
   for (const r of routes) {
+    if (isClaimed(r.file)) continue;
     ensureCluster(inferDomainSlugFromRoute(r.route)).routes.push(r);
   }
   for (const s of schemas) {
+    if (isClaimed(s.file)) continue;
     const slug = inferDomainSlugFromName(s.name);
     ensureCluster(findClosestClusterKey(clusters, slug) || slug).schemas.push(s);
   }
   for (const svc of services) {
+    if (isClaimed(svc.file)) continue;
     const slug = inferDomainSlugFromName(svc.name);
     ensureCluster(findClosestClusterKey(clusters, slug) || slug).services.push(svc);
   }
   for (const repo of repositories) {
+    if (isClaimed(repo.file)) continue;
     const slug = inferDomainSlugFromName(repo.name);
     ensureCluster(findClosestClusterKey(clusters, slug) || slug).repositories.push(repo);
   }
   for (const integ of integrations) {
+    if (isClaimed(integ.file)) continue;
     const slug = inferDomainSlugFromName(integ.name);
     ensureCluster(findClosestClusterKey(clusters, slug) || slug).integrations.push(integ);
   }
 
-  const candidateSpecs = Array.from(clusters.values())
+  const domainStartOrder = foundationSpecs.length + 1;
+  const domainSpecs = Array.from(clusters.values())
     .sort((a, b) => a.slug.localeCompare(b.slug))
     .map((cluster, index) => ({
-      specId: `${prefix}-${String(index + 1).padStart(3, "0")}`,
+      specId: `${prefix}-${String(domainStartOrder + index).padStart(3, "0")}`,
       ...cluster,
       hasWebhooks: cluster.routes.some((r) => /webhook|stripe|callback/i.test(r.route)),
       hasAuth: cluster.routes.some((r) => /auth|signin|signup|login|session|otp/i.test(r.route)),
     }));
+
+  const candidateSpecs = [...foundationSpecs, ...domainSpecs];
 
   return {
     generatedAt: new Date().toISOString(),
@@ -312,6 +349,7 @@ export function scanCodebase(workspaceDir, projectConfig) {
     languages: Array.isArray(projectConfig?.languages) ? projectConfig.languages : [],
     summary: {
       specs: candidateSpecs.length,
+      foundations: foundationSpecs.length,
       routes: routes.length,
       apiRoutes: routes.filter((r) => r.kind === "api").length,
       pageRoutes: routes.filter((r) => r.kind === "page").length,
@@ -324,6 +362,7 @@ export function scanCodebase(workspaceDir, projectConfig) {
       docs,
     },
     errorCodes,
+    foundations: foundationSpecs,
     specs: candidateSpecs,
   };
 }
@@ -410,10 +449,34 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
     const coverage = scanSurfaceCoverage(workspaceDir, projectConfig);
     const plan = scanCodebase(workspaceDir, projectConfig);
     const existingSpecs = listAllSpecs(workspaceDir, projectConfig);
+    const { foundations: scannedFoundations } = scanFoundationFiles(workspaceDir, projectConfig);
+    const uncoveredFoundationFiles = [];
+
+    for (const f of scannedFoundations) {
+      const existingSpec =
+        existingSpecs.find(
+          (s) => isFoundationSpec(s) && String(s.state?.featureSlug || "").toLowerCase() === f.slug,
+        ) ||
+        existingSpecs.find((s) => String(s.state?.featureSlug || "").toLowerCase() === f.slug);
+      const owned = Array.isArray(existingSpec?.state?.ownedPaths) ? existingSpec.state.ownedPaths : [];
+      for (const file of f.detectedFiles) {
+        if (!existingSpec || !matchesPathPatterns(file, owned)) {
+          uncoveredFoundationFiles.push({
+            file,
+            foundation: f.slug,
+            specId: existingSpec?.state?.specId || f.specId,
+            missingSpec: !existingSpec,
+          });
+        }
+      }
+    }
+
     const diff = {
       specsCount: existingSpecs.length,
       uncoveredRoutes: coverage.uncoveredRoutes,
+      uncoveredFoundationFiles,
       suggestedDomains: plan.specs
+        .filter((spec) => spec.type !== "foundation")
         .map((spec) => ({
           slug: spec.slug,
           uncoveredCount: spec.routes.filter((r) =>
@@ -437,6 +500,14 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
     }
     if (coverage.uncoveredRoutes.length > 40) {
       lines.push(`  ...and ${coverage.uncoveredRoutes.length - 40} more`);
+    }
+    if (uncoveredFoundationFiles.length > 0) {
+      lines.push(`Uncovered foundation files: ${uncoveredFoundationFiles.length}`);
+      for (const item of uncoveredFoundationFiles.slice(0, 40)) {
+        lines.push(
+          `  - [${item.foundation}] ${item.file} -> ${item.specId}${item.missingSpec ? " (missing spec)" : ""}`,
+        );
+      }
     }
     if (diff.suggestedDomains.length > 0) {
       lines.push("Suggested domains with uncovered routes:");
@@ -464,7 +535,9 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
       specId: spec.specId,
       slug: spec.slug,
       title: spec.title,
+      type: spec.type || "feature",
       filesToRead: [
+        ...(Array.isArray(spec.ownedPaths) ? spec.ownedPaths : []),
         ...spec.routes.map((r) => r.file),
         ...spec.schemas.map((s) => s.file),
         ...spec.services.map((s) => s.file),
@@ -507,7 +580,13 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
     mkdirSync(specsRoot, { recursive: true });
 
     const createdSpecs = [];
+    const foundationResult = scaffoldFoundationSpecs(workspaceDir, projectConfig, { force });
+    createdSpecs.push(...foundationResult.createdSpecs);
+
     for (const spec of plan.specs) {
+      if (spec.type === "foundation") {
+        continue;
+      }
       const specDir = join(specsRoot, `${spec.specId}-${spec.slug}`);
       const statePath = join(specDir, "state.json");
       if (existsSync(statePath) && !force) {
@@ -569,17 +648,19 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
 
   const lines = [
     `SDD Discovery Scan — ${plan.projectName} (prefix: ${plan.idPrefix})`,
-    `Found ${plan.summary.specs} candidate spec(s), ${plan.summary.routes} route(s) (${plan.summary.apiRoutes} API, ${plan.summary.pageRoutes} UI), ${plan.summary.schemas} schema(s), ${plan.summary.services} service(s).`,
+    `Found ${plan.summary.specs} candidate spec(s) (${plan.summary.foundations || 0} foundation), ${plan.summary.routes} route(s) (${plan.summary.apiRoutes} API, ${plan.summary.pageRoutes} UI), ${plan.summary.schemas} schema(s), ${plan.summary.services} service(s).`,
     plan.summary.authHints.length > 0 ? `Auth detected: ${plan.summary.authHints.join(", ")}` : "",
     plan.errorCodes.length > 0 ? `Error codes sample: ${plan.errorCodes.slice(0, 6).join(", ")}` : "",
     "",
-    "| Spec ID | Domain | Routes | Schemas | Services | Repos |",
-    "| :--- | :--- | ---: | ---: | ---: | ---: |",
+    "| Spec ID | Type | Domain | Owned / Files | Routes | Schemas | Services | Repos |",
+    "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
   ].filter((line) => line !== "");
 
   for (const s of plan.specs) {
+    const ownedCount = Array.isArray(s.ownedPaths) ? s.ownedPaths.length : 0;
+    const typeLabel = s.type === "foundation" ? "foundation" : "feature";
     lines.push(
-      `| \`${s.specId}\` | ${s.title} | ${s.routes.length} | ${s.schemas.length} | ${s.services.length} | ${s.repositories.length} |`,
+      `| \`${s.specId}\` | ${typeLabel} | ${s.title} | ${ownedCount} | ${s.routes.length} | ${s.schemas.length} | ${s.services.length} | ${s.repositories.length} |`,
     );
   }
   lines.push(
