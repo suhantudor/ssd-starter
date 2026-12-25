@@ -1,0 +1,22 @@
+{
+  "specId": "BILL-FND-004",
+  "featureSlug": "backend",
+  "type": "foundation",
+  "domain": "foundation",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    "src/middleware.ts",
+    "src/lib/auth/session.ts"
+  ],
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-17T10:00:00.000Z",
+  "approvedHash": "72a602476d6ea0d7a14a512aa90c16ef824f4b3f6cffe5d7aa98033e46b94756",
+  "activeTask": null,
+  "budgetUsd": 12,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false
+}

@@ -18,6 +18,13 @@ import {
   resolveFoundationTemplateDir,
   scanFoundationFiles,
 } from "./lib/foundations.mjs";
+import {
+  getEffectiveAllowedScopes,
+  normalizeGroupsConfig,
+  resolveGroupedPrefix,
+  resolveGroupMeta,
+  validateGroupingConfig,
+} from "./lib/grouping.mjs";
 import { syncIdeTargets } from "./lib/ide-sync.mjs";
 import { discoverPlugins, runPluginCli, runPluginLifecycleHooks } from "./lib/plugins-cli.mjs";
 import {
@@ -163,7 +170,7 @@ function cmdNew(workspaceDir, config, args, flags) {
   const templateName = typeof flags.template === "string" ? flags.template.trim().toLowerCase() : "";
   if (args.length === 0 && !templateName) {
     throw new Error(
-      `Usage: sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type ${VALID_SPEC_TYPES.join("|")}] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]`,
+      `Usage: sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type ${VALID_SPEC_TYPES.join("|")}] [--group <name>] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]`,
     );
   }
   const surfaceMap = getSurfaceTemplateMap(config);
@@ -188,8 +195,27 @@ function cmdNew(workspaceDir, config, args, flags) {
 
   const wsName = typeof flags.workspace === "string" ? flags.workspace.trim() : "";
   const wsPrefix = wsName && config.workspaces?.[wsName]?.idPrefix ? String(config.workspaces[wsName].idPrefix) : "";
+  const basePrefix = wsPrefix || resolveIdPrefix(config);
+  const { grouping } = normalizeGroupsConfig(config);
+  const explicitGroup = typeof flags.group === "string" ? flags.group.trim() : "";
+  const isFoundationNew = Boolean(templateName) || specType === "foundation";
+
+  let groupedInfo = { prefix: basePrefix, group: "", groupCode: "", scope: "" };
+  if (isFoundationNew) {
+    groupedInfo = resolveGroupedPrefix(config, {
+      basePrefix,
+      isFoundation: true,
+      forceGrouped: Boolean(explicitGroup),
+    });
+  } else if (explicitGroup || grouping.mode === "enabled") {
+    groupedInfo = resolveGroupedPrefix(config, {
+      basePrefix,
+      group: explicitGroup || grouping.defaultGroup,
+    });
+  }
+
   const hasExplicitId = args.length >= 2;
-  const specId = hasExplicitId ? args[0].trim().toUpperCase() : nextSpecId(workspaceDir, config, wsPrefix);
+  const specId = hasExplicitId ? args[0].trim().toUpperCase() : nextSpecId(workspaceDir, config, groupedInfo.prefix);
   const rawSlug = hasExplicitId ? args[1] : args[0] || templateName;
   const featureSlug = String(rawSlug).toLowerCase().replace(/[^a-z0-9-]+/g, "-");
 
@@ -243,6 +269,8 @@ function cmdNew(workspaceDir, config, args, flags) {
     specId,
     featureSlug,
     type: specType,
+    ...(groupedInfo.group ? { group: groupedInfo.group } : {}),
+    ...(groupedInfo.groupCode ? { groupCode: groupedInfo.groupCode } : {}),
     ...(domainValue ? { domain: domainValue } : {}),
     ...(typeof flags.owner === "string" && flags.owner.trim() ? { owner: flags.owner.trim() } : {}),
     ...(wsName ? { workspace: wsName } : {}),
@@ -284,8 +312,8 @@ function cmdNew(workspaceDir, config, args, flags) {
     writeFileSync(join(specDir, "tasks.md"), tasksMd, "utf8");
   }
 
-  const allowedScopes = Array.isArray(config.bdd?.scopes) ? config.bdd.scopes : [];
-  const defaultScope = allowedScopes[0] || "@web";
+  const allowedScopes = getEffectiveAllowedScopes(config);
+  const defaultScope = groupedInfo.scope || allowedScopes[0] || "@web";
   const createdFiles = [];
   for (const surface of surfaces) {
     const { template, filename } = surfaceMap[surface];
@@ -468,6 +496,7 @@ function cmdTree(workspaceDir, config, flags) {
   const showTasks = Boolean(flags.tasks);
   const specs = listAllSpecs(workspaceDir, config, {
     includeArchived: Boolean(flags["include-archived"]),
+    group: typeof flags.group === "string" ? flags.group : "",
     domain: typeof flags.domain === "string" ? flags.domain : "",
     phase: typeof flags.phase === "string" ? flags.phase : "",
     tag: typeof flags.tag === "string" ? flags.tag : "",
@@ -482,6 +511,8 @@ function cmdTree(workspaceDir, config, flags) {
             specId: s.state.specId,
             slug: s.state.featureSlug,
             type: s.state.type || "feature",
+            group: s.state.group || null,
+            groupCode: s.state.groupCode || null,
             domain: s.state.domain || null,
             phase: s.state.phase,
             archived: Boolean(s.archived),
@@ -526,13 +557,57 @@ function cmdTree(workspaceDir, config, flags) {
     });
   };
 
+  const formatBudgetRollup = (groupSpecs) => {
+    if (!showBudget) return "";
+    let spentSum = 0;
+    let limitSum = 0;
+    for (const s of groupSpecs) {
+      const srep = readJsonSafe(join(s.specDir, "expense-report.json"), null);
+      const sb = resolveSpecBudget(workspaceDir, config, s.state.specId, s.state);
+      spentSum += Number(srep?.totals?.costUsd ?? 0);
+      limitSum += Number(sb.budgetUsd ?? 0);
+    }
+    return `  [${fmt2(spentSum)} / ${fmt2(limitSum)}]`;
+  };
+
   const foundationSpecs = specs.filter((s) => isFoundationSpec(s));
   const featureSpecs = specs.filter((s) => !isFoundationSpec(s));
+  const hasGroupedFeatures = !flags.flat && featureSpecs.some((s) => Boolean(s.state.group));
+
   if (foundationSpecs.length > 0) {
-    lines.push(`Foundations (${foundationSpecs.length})`);
+    lines.push(`Foundations (${foundationSpecs.length})${formatBudgetRollup(foundationSpecs)}`);
     renderGroup(foundationSpecs, "  ");
+  }
+  if (hasGroupedFeatures) {
+    const byGroup = new Map();
+    const ungrouped = [];
+    for (const s of featureSpecs) {
+      if (s.state.group) {
+        const key = String(s.state.group).toLowerCase();
+        if (!byGroup.has(key)) {
+          byGroup.set(key, []);
+        }
+        byGroup.get(key).push(s);
+      } else {
+        ungrouped.push(s);
+      }
+    }
+    const sortedGroupKeys = Array.from(byGroup.keys()).sort((a, b) => a.localeCompare(b));
+    for (const key of sortedGroupKeys) {
+      const items = byGroup.get(key);
+      const meta = resolveGroupMeta(config, key);
+      const code = items[0]?.state?.groupCode || meta.groupCode;
+      const heading = `${meta.label}${code ? ` [${code}]` : ""} (${items.length})${formatBudgetRollup(items)}`;
+      lines.push(heading);
+      renderGroup(items, "  ");
+    }
+    if (ungrouped.length > 0) {
+      lines.push(`Ungrouped (${ungrouped.length})${formatBudgetRollup(ungrouped)}`);
+      renderGroup(ungrouped, "  ");
+    }
+  } else if (foundationSpecs.length > 0) {
     if (featureSpecs.length > 0) {
-      lines.push(`Features (${featureSpecs.length})`);
+      lines.push(`Features (${featureSpecs.length})${formatBudgetRollup(featureSpecs)}`);
       renderGroup(featureSpecs, "  ");
     }
   } else {
@@ -625,9 +700,12 @@ function cmdSearch(workspaceDir, config, args, flags) {
   for (const spec of listAllSpecs(workspaceDir, config, { includeArchived: Boolean(flags["include-archived"]) })) {
     const idMatch = String(spec.state.specId || "").toLowerCase().includes(query);
     const slugMatch = String(spec.state.featureSlug || "").toLowerCase().includes(query);
+    const groupMatch =
+      String(spec.state.group || "").toLowerCase().includes(query) ||
+      String(spec.state.groupCode || "").toLowerCase().includes(query);
     const domainMatch = String(spec.state.domain || "").toLowerCase().includes(query);
     const tagsMatch = Array.isArray(spec.state.tags) && spec.state.tags.some((t) => String(t).toLowerCase().includes(query));
-    if (idMatch || slugMatch || domainMatch || tagsMatch) {
+    if (idMatch || slugMatch || groupMatch || domainMatch || tagsMatch) {
       hits.push({ id: spec.state.specId, slug: spec.state.featureSlug, file: "state.json" });
       continue;
     }
@@ -774,6 +852,7 @@ function cmdDoctor(workspaceDir, config, flags) {
   if (rawConfig.bdd?.scopes !== undefined && !Array.isArray(rawConfig.bdd.scopes)) {
     configErrors.push("bdd.scopes must be an array");
   }
+  configErrors.push(...validateGroupingConfig(rawConfig));
   check(
     "schema-config",
     configErrors.length === 0,
@@ -1010,7 +1089,7 @@ function cmdStatus(workspaceDir, config, flags) {
 
   const { specDir, state } = target;
   const drift = checkSpecDrift(specDir, state);
-  const allowedScopes = Array.isArray(config.bdd?.scopes) ? config.bdd.scopes : [];
+  const allowedScopes = getEffectiveAllowedScopes(config);
   const featureSummary = inspectFeatureFiles(specDir, allowedScopes, state.specId);
   const pwResults = parsePlaywrightResults(workspaceDir, config, state.specId, specDir);
   const report = readJsonSafe(join(specDir, "expense-report.json"), null);
@@ -1028,6 +1107,7 @@ function cmdStatus(workspaceDir, config, flags) {
   const fmt = (v, d = 4) => formatCurrency(v, currency, d);
   const metaParts = [];
   if (state.type && state.type !== "feature") metaParts.push(state.type);
+  if (state.group) metaParts.push(`group=${state.group}${state.groupCode ? `(${state.groupCode})` : ""}`);
   if (state.domain) metaParts.push(`domain=${state.domain}`);
   if (state.workspace) metaParts.push(`workspace=${state.workspace}`);
   const metaSuffix = metaParts.length > 0 ? ` [${metaParts.join(", ")}]` : "";
@@ -1057,7 +1137,7 @@ function cmdStatus(workspaceDir, config, flags) {
 function cmdAudit(workspaceDir, config, flags) {
   const target = resolveTargetSpec(workspaceDir, config, flags.spec);
   const { specDir, state } = target;
-  const allowedScopes = Array.isArray(config.bdd?.scopes) ? config.bdd.scopes : [];
+  const allowedScopes = getEffectiveAllowedScopes(config);
   const featureSummary = inspectFeatureFiles(specDir, allowedScopes, state.specId);
   const drift = checkSpecDrift(specDir, state);
   const pwResults = parsePlaywrightResults(workspaceDir, config, state.specId, specDir);
@@ -1120,7 +1200,7 @@ function cmdAudit(workspaceDir, config, flags) {
 function cmdPrSummary(workspaceDir, config, flags) {
   const target = resolveTargetSpec(workspaceDir, config, flags.spec);
   const { specDir, state } = target;
-  const allowedScopes = Array.isArray(config.bdd?.scopes) ? config.bdd.scopes : [];
+  const allowedScopes = getEffectiveAllowedScopes(config);
   const featureSummary = inspectFeatureFiles(specDir, allowedScopes, state.specId);
   const pwResults = parsePlaywrightResults(workspaceDir, config, state.specId, specDir);
   const report = readJsonSafe(join(specDir, "expense-report.json"), null);
@@ -1141,6 +1221,7 @@ function cmdPrSummary(workspaceDir, config, flags) {
 
   const metaParts = [];
   if (state.type) metaParts.push(`\`${state.type}\``);
+  if (state.group) metaParts.push(`group=\`${state.group}\`${state.groupCode ? ` (\`${state.groupCode}\`)` : ""}`);
   if (state.domain) metaParts.push(`domain=\`${state.domain}\``);
   if (state.workspace) metaParts.push(`workspace=\`${state.workspace}\``);
 

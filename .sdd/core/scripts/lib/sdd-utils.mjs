@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 
 import { matchesPathPatterns } from "./glob.mjs";
+import { DEFAULT_GROUPING_CONFIG, getEffectiveAllowedScopes } from "./grouping.mjs";
 import { formatLanguagesLabel, resolveLanguageExtensions } from "./presets.mjs";
 import {
   getEffectiveVerifyCommands,
@@ -30,6 +31,8 @@ export const DEFAULT_PROJECT_CONFIG = {
   customLanguages: {},
   workspaces: {},
   surfaces: {},
+  grouping: { ...DEFAULT_GROUPING_CONFIG },
+  groups: {},
   discovery: {
     scanners: "auto",
     customScanners: [],
@@ -187,6 +190,11 @@ export function loadProjectConfig(workspaceDir) {
     customLanguages: config.customLanguages && typeof config.customLanguages === "object" ? config.customLanguages : {},
     workspaces: config.workspaces && typeof config.workspaces === "object" ? config.workspaces : {},
     surfaces: config.surfaces && typeof config.surfaces === "object" ? config.surfaces : {},
+    grouping: {
+      ...DEFAULT_GROUPING_CONFIG,
+      ...(config.grouping && typeof config.grouping === "object" ? config.grouping : {}),
+    },
+    groups: config.groups && typeof config.groups === "object" && !Array.isArray(config.groups) ? config.groups : {},
     discovery: {
       ...DEFAULT_PROJECT_CONFIG.discovery,
       ...(config.discovery || {}),
@@ -287,6 +295,14 @@ export function listAllSpecs(workspaceDir, projectConfig, filters = {}) {
   if (!filters.includeArchived) {
     filtered = filtered.filter((item) => item.state?.archived !== true);
   }
+  if (filters.group) {
+    const g = String(filters.group).toLowerCase();
+    filtered = filtered.filter(
+      (item) =>
+        String(item.state?.group || "").toLowerCase() === g ||
+        String(item.state?.groupCode || "").toLowerCase() === g,
+    );
+  }
   if (filters.domain) {
     const d = String(filters.domain).toLowerCase();
     filtered = filtered.filter((item) => String(item.state?.domain || "").toLowerCase() === d);
@@ -338,7 +354,15 @@ export function resolveSpec(workspaceDir, projectConfig, ref, options = {}) {
       const id = String(spec.state?.specId || "").toLowerCase();
       const slug = String(spec.state?.featureSlug || "").toLowerCase();
       const folder = basename(spec.specDir).toLowerCase();
-      return id === needle || slug === needle || folder === needle;
+      const grp = String(spec.state?.group || "").toLowerCase();
+      const grpCode = String(spec.state?.groupCode || "").toLowerCase();
+      return (
+        id === needle ||
+        slug === needle ||
+        folder === needle ||
+        (grp && `${grp}/${slug}` === needle) ||
+        (grpCode && `${grpCode}/${slug}` === needle)
+      );
     }) || null
   );
 }
@@ -1584,7 +1608,7 @@ export function getGitMetadata(workspaceDir) {
 }
 
 export function buildVerificationSnapshot(workspaceDir, projectConfig, { specDir, state }, options = {}) {
-  const allowedScopes = Array.isArray(projectConfig?.bdd?.scopes) ? projectConfig.bdd.scopes : [];
+  const allowedScopes = getEffectiveAllowedScopes(projectConfig);
   const drift = checkSpecDrift(specDir, state);
   const featureSummary = inspectFeatureFiles(specDir, allowedScopes, state.specId);
   const testResults = parseTestResults(workspaceDir, projectConfig, state.specId, specDir);
@@ -1686,7 +1710,7 @@ export function buildVerificationSnapshot(workspaceDir, projectConfig, { specDir
 
 export function renderDashboardMarkdown(workspaceDir, projectConfig) {
   const specs = listAllSpecs(workspaceDir, projectConfig);
-  const allowedScopes = Array.isArray(projectConfig?.bdd?.scopes) ? projectConfig.bdd.scopes : [];
+  const allowedScopes = getEffectiveAllowedScopes(projectConfig);
   const coverage = scanSurfaceCoverage(workspaceDir, projectConfig);
   const generatedAt = new Date().toISOString();
   const projectName = projectConfig?.projectName || basename(workspaceDir);
@@ -1749,6 +1773,9 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     rows.push({
       specId: state.specId,
       featureSlug: state.featureSlug,
+      type: state.type || "feature",
+      group: state.group || null,
+      groupCode: state.groupCode || null,
       phase,
       active: Boolean(state.active),
       approved: Boolean(state.approved),
@@ -1777,6 +1804,13 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     .filter(([k]) => k !== "api" && k !== "page")
     .map(([k, s]) => `| ${k.toUpperCase()} Coverage | ${s.covered}/${s.total} (${s.coveragePct.toFixed(1)}%) |`);
 
+  const hasGroupedRows = rows.some(
+    (r) =>
+      r.group &&
+      String(r.type || "").toLowerCase() !== "foundation" &&
+      String(r.group || "").toLowerCase() !== "foundation",
+  );
+
   const lines = [
     `# SDD Dashboard — ${projectName}`,
     "",
@@ -1800,16 +1834,23 @@ export function renderDashboardMarkdown(workspaceDir, projectConfig) {
     "",
     "## Spec Status & Efficiency",
     "",
-    "| Spec | Phase | Approved | Drift | Scenarios | Negative Tags | Verification | Spend / Budget | Rework |",
-    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    hasGroupedRows
+      ? "| Spec | Group | Phase | Approved | Drift | Scenarios | Negative Tags | Verification | Spend / Budget | Rework |"
+      : "| Spec | Phase | Approved | Drift | Scenarios | Negative Tags | Verification | Spend / Budget | Rework |",
+    hasGroupedRows
+      ? "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+      : "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
   ];
 
   for (const row of rows) {
     const phaseCell = row.active ? `\`${row.phase}\` (active)` : `\`${row.phase}\``;
     const spendCell = row.spent !== null ? `${fmt(row.spent)} / ${fmt(row.limit, 2)}` : "—";
     const reworkCell = row.rework !== null ? fmt(row.rework) : "—";
+    const groupCell = row.groupCode ? `\`${row.groupCode}\` (${row.group})` : row.group || "—";
     lines.push(
-      `| \`${row.specId}\` (${row.featureSlug}) | ${phaseCell} | ${row.approved ? "Yes" : "No"} | ${row.drifted ? "DRIFT" : "Clean"} | ${row.scenarioText} | ${row.negativeTags} | \`${row.verdict}\` | ${spendCell} | ${reworkCell} |`,
+      hasGroupedRows
+        ? `| \`${row.specId}\` (${row.featureSlug}) | ${groupCell} | ${phaseCell} | ${row.approved ? "Yes" : "No"} | ${row.drifted ? "DRIFT" : "Clean"} | ${row.scenarioText} | ${row.negativeTags} | \`${row.verdict}\` | ${spendCell} | ${reworkCell} |`
+        : `| \`${row.specId}\` (${row.featureSlug}) | ${phaseCell} | ${row.approved ? "Yes" : "No"} | ${row.drifted ? "DRIFT" : "Clean"} | ${row.scenarioText} | ${row.negativeTags} | \`${row.verdict}\` | ${spendCell} | ${reworkCell} |`,
     );
   }
 
@@ -2050,7 +2091,7 @@ function listFilesRecursive(dirPath, rootDir = dirPath) {
 export function buildContextMap(workspaceDir, projectConfig) {
   const coverage = scanSurfaceCoverage(workspaceDir, projectConfig);
   const specs = listAllSpecs(workspaceDir, projectConfig);
-  const allowedScopes = Array.isArray(projectConfig?.bdd?.scopes) ? projectConfig.bdd.scopes : [];
+  const allowedScopes = getEffectiveAllowedScopes(projectConfig);
   const constitutionPath = join(workspaceDir, ".sdd", "project", "constitution.md");
 
   const routeOwners = new Map();
@@ -2068,6 +2109,8 @@ export function buildContextMap(workspaceDir, projectConfig) {
       specId: id,
       featureSlug: state.featureSlug || basename(specDir),
       type: state.type || "feature",
+      group: state.group || null,
+      groupCode: state.groupCode || null,
       domain: state.domain || null,
       ownedPaths: Array.isArray(state.ownedPaths) ? state.ownedPaths : [],
       phase: String(state.phase || "SPEC"),
@@ -2175,17 +2218,27 @@ export function renderContextMapMarkdown(contextMap) {
     }
   }
 
+  const ownershipSpecs = foundationSpecs.length > 0 ? featureSpecs : specs;
+  const hasGroupedSpecs = ownershipSpecs.some((s) => s.group && !isFoundation(s));
+
   lines.push(
     "",
     "## Spec Ownership Directory",
     "",
-    "| Spec | Slug | Phase | Scenarios | Routes Owned | Changes Log |",
-    "| :--- | :--- | :--- | ---: | ---: | :--- |",
+    hasGroupedSpecs
+      ? "| Spec | Group | Slug | Phase | Scenarios | Routes Owned | Changes Log |"
+      : "| Spec | Slug | Phase | Scenarios | Routes Owned | Changes Log |",
+    hasGroupedSpecs
+      ? "| :--- | :--- | :--- | :--- | ---: | ---: | :--- |"
+      : "| :--- | :--- | :--- | ---: | ---: | :--- |",
   );
 
-  for (const s of foundationSpecs.length > 0 ? featureSpecs : specs) {
+  for (const s of ownershipSpecs) {
+    const groupCell = s.groupCode ? `\`${s.groupCode}\` (${s.group})` : s.group || "—";
     lines.push(
-      `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
+      hasGroupedSpecs
+        ? `| \`${s.specId}\` | ${groupCell} | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`
+        : `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
     );
   }
 

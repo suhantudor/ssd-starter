@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "1.2.0",
+  "specId": "BILL-WEB-001",
+  "featureSlug": "pricing-and-plans",
+  "phase": "DONE",
+  "verifiedAt": "2026-12-18T17:05:00.000Z",
+  "git": {
+    "commit": "91c4e28a7b3d50f91c2a44e8b6d1f3a5c7e90123",
+    "shortCommit": "91c4e28",
+    "branch": "main",
+    "dirty": false
+  },
+  "spec": {
+    "approved": true,
+    "approvedHash": "97d85026b3bbedc7307e3e315e1506070a84ad69ae5e49856507b0f835d3967b",
+    "currentHash": "97d85026b3bbedc7307e3e315e1506070a84ad69ae5e49856507b0f835d3967b",
+    "drifted": false
+  },
+  "scenarios": {
+    "defined": 13,
+    "hasResults": true,
+    "executed": 13,
+    "passed": 13,
+    "failed": 0,
+    "skipped": 0,
+    "negativeTags": [
+      "@conflict",
+      "@not-found",
+      "@validation"
+    ],
+    "featureFiles": [
+      "a11y.feature",
+      "api.feature",
+      "seo.feature",
+      "ui.feature"
+    ]
+  },
+  "verifyCommands": [
+    {
+      "command": "npx tsc --noEmit",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 3180
+    },
+    {
+      "command": "npm run lint",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 2410
+    },
+    {
+      "command": "npm test",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 8920
+    }
+  ],
+  "expense": {
+    "spentUsd": 3.42,
+    "reworkCostUsd": 0,
+    "subagentCostUsd": 0.42,
+    "cacheHitRatePct": 83.33
+  },
+  "verdict": "verified"
+}

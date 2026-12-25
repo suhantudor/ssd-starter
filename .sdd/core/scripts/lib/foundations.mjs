@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join, relative, resolve } from "node:path";
 
 import { matchesPathPatterns } from "./glob.mjs";
+import { resolveGroupedPrefix } from "./grouping.mjs";
 import {
   listAllSpecs,
   loadBudgetConfig,
@@ -287,9 +288,15 @@ function walkWorkspaceFiles(workspaceDir, dirPath = workspaceDir, out = []) {
   return out;
 }
 
-export function scanFoundationFiles(workspaceDir, projectConfig, defsOverride = null) {
+export function scanFoundationFiles(workspaceDir, projectConfig, defsOverride = null, options = {}) {
   const defs = Array.isArray(defsOverride) ? defsOverride : resolveFoundationDefs(projectConfig);
-  const prefix = resolveIdPrefix(projectConfig);
+  const basePrefix = resolveIdPrefix(projectConfig);
+  const groupedInfo = resolveGroupedPrefix(projectConfig, {
+    basePrefix,
+    isFoundation: true,
+    forceGrouped: Boolean(options.grouped),
+  });
+  const idPrefix = groupedInfo.prefix;
   const claimedFiles = new Set();
 
   if (defs.length === 0) {
@@ -311,7 +318,7 @@ export function scanFoundationFiles(workspaceDir, projectConfig, defsOverride = 
 
   // Collision-safe ID allocation for brownfield repos
   const existingSpecs = listAllSpecs(workspaceDir, projectConfig, { includeArchived: true });
-  const idRe = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
+  const idRe = new RegExp(`^${idPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
   const usedIds = new Set();
   let maxNum = 0;
   for (const spec of existingSpecs) {
@@ -335,13 +342,13 @@ export function scanFoundationFiles(workspaceDir, projectConfig, defsOverride = 
     if (existingFoundation?.state?.specId) {
       specId = String(existingFoundation.state.specId).trim().toUpperCase();
     } else {
-      const preferredId = `${prefix}-${String(order).padStart(3, "0")}`;
+      const preferredId = `${idPrefix}-${String(order).padStart(3, "0")}`;
       if (!usedIds.has(preferredId)) {
         specId = preferredId;
         maxNum = Math.max(maxNum, order);
       } else {
         maxNum += 1;
-        specId = `${prefix}-${String(maxNum).padStart(3, "0")}`;
+        specId = `${idPrefix}-${String(maxNum).padStart(3, "0")}`;
       }
     }
     usedIds.add(specId);
@@ -353,6 +360,8 @@ export function scanFoundationFiles(workspaceDir, projectConfig, defsOverride = 
       specId,
       type: "foundation",
       domain: "foundation",
+      group: "foundation",
+      ...(groupedInfo.groupCode ? { groupCode: groupedInfo.groupCode } : {}),
       surfaces: [...def.surfaces],
       matchPatterns: [...(def.matchPatterns || [])],
       detectedFiles,
@@ -459,10 +468,10 @@ function buildSurfaceMap(projectConfig, surfaceTemplateMap) {
 export function scaffoldFoundationSpecs(
   workspaceDir,
   projectConfig,
-  { force = false, foundations = undefined, coreDir = null, surfaceTemplateMap = null } = {},
+  { force = false, foundations = undefined, coreDir = null, surfaceTemplateMap = null, grouped = false } = {},
 ) {
   const defs = resolveFoundationDefs(projectConfig, foundations);
-  const { foundations: candidates } = scanFoundationFiles(workspaceDir, projectConfig, defs);
+  const { foundations: candidates } = scanFoundationFiles(workspaceDir, projectConfig, defs, { grouped });
   const specsRoot = resolve(workspaceDir, projectConfig.specsDir || ".sdd/project/specs");
   const budgetConfig = loadBudgetConfig(workspaceDir, projectConfig);
   const allowedScopes = Array.isArray(projectConfig.bdd?.scopes) ? projectConfig.bdd.scopes : [];
@@ -491,6 +500,8 @@ export function scaffoldFoundationSpecs(
       featureSlug: candidate.slug,
       type: "foundation",
       domain: "foundation",
+      group: "foundation",
+      ...(candidate.groupCode ? { groupCode: candidate.groupCode } : {}),
       ownedPaths: candidate.detectedFiles,
       active: false,
       phase: "SPEC",

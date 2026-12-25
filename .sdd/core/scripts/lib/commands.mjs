@@ -6,7 +6,7 @@ export const COMMAND_GROUPS = [
         name: "init",
         runner: "npx github:suhantudor/ssd-starter init",
         usage:
-          "npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--plugins <list>] [--mode advisory|strict] [--foundations <list|all> | --no-foundations] [--discover] [--no-pkg-script] [--interactive] [--force]",
+          "npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--groups <list>] [--foundation-code <CODE>] [--plugins <list>] [--mode advisory|strict] [--foundations <list|all> | --no-foundations] [--discover] [--no-pkg-script] [--interactive] [--force]",
         summary:
           'Install sdd-kit into a repository, auto-detect stack/adapter/prefix, scaffold .sdd/ (including default foundation specs), and add "sdd" to package.json.',
         examples: [
@@ -68,11 +68,12 @@ export const COMMAND_GROUPS = [
       {
         name: "new",
         runner: "sdd new",
-        usage: 'sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type feature|bugfix|hotfix|refactor|spike|chore|foundation] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]',
+        usage: 'sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type feature|bugfix|hotfix|refactor|spike|chore|foundation] [--group <name>] [--domain <name>] [--owner <name>] [--tags a,b] [--workspace <name>]',
         summary:
-          "Create a spec (auto-assigns <PREFIX>-001 when ID is omitted) under .sdd/project/specs/ with tasks.md and scenarios (supports --template environments|devops|database|backend|frontend).",
+          "Create a spec (auto-assigns <PREFIX>-001 or <PREFIX>-<CODE>-001 with --group when ID is omitted) under .sdd/project/specs/ with tasks.md and scenarios (supports --template environments|devops|database|backend|frontend).",
         examples: [
           "node .sdd/core/scripts/sdd.mjs new checkout --surfaces api,ui,flows",
+          "node .sdd/core/scripts/sdd.mjs new orders --group admin --surfaces api,ui",
           'node .sdd/core/scripts/sdd.mjs new --template devops',
           'node .sdd/core/scripts/sdd.mjs new APP-001 checkout --type bugfix --domain billing',
         ],
@@ -181,8 +182,8 @@ export const COMMAND_GROUPS = [
       {
         name: "tree",
         runner: "sdd tree",
-        usage: "sdd tree [--budget] [--tasks] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]",
-        summary: "Render ASCII tree of Project -> Specs -> Tasks with optional spend, checklist, and filters.",
+        usage: "sdd tree [--budget] [--tasks] [--group <g>] [--flat] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]",
+        summary: "Render ASCII tree of Project -> Foundations / Groups -> Specs -> Tasks with optional spend, checklist, and filters.",
         examples: ["node .sdd/core/scripts/sdd.mjs tree --budget --tasks"],
       },
       {

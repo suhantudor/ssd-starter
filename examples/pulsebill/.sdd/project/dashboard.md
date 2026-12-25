@@ -1,15 +1,15 @@
 # SDD Dashboard — pulsebill
 
-- **Generated**: 2026-12-22T23:16:09.866Z
-- **Specs**: 4 total (3 approved, 0 drifted; DONE: 2, BUILD: 1, SPEC: 1)
+- **Generated**: 2026-12-25T17:35:33.745Z
+- **Specs**: 9 total (8 approved, 0 drifted; BUILD: 1, DONE: 7, SPEC: 1)
 
 ## Executive Summary
 
 | Metric | Value |
 | :--- | :--- |
-| Total Specs | 4 |
-| Total Gherkin Scenarios | 40 |
-| Verification Snapshots | 2 verified, 2 unverified, 0 failed |
+| Total Specs | 9 |
+| Total Gherkin Scenarios | 70 |
+| Verification Snapshots | 7 verified, 2 unverified, 0 failed |
 | Surface Coverage (All Routes) | 0/0 (100.0%) |
 | API Route Coverage | 0/0 (100.0%) |
 | UI Page Coverage | 0/0 (100.0%) |
@@ -19,12 +19,17 @@
 
 ## Spec Status & Efficiency
 
-| Spec | Phase | Approved | Drift | Scenarios | Negative Tags | Verification | Spend / Budget | Rework |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `BILL-001` (pricing-and-plans) | `DONE` | Yes | Clean | 13/13 | @conflict, @not-found, @validation | `verified` | $3.4200 / $12.00 | $0.0000 |
-| `BILL-002` (subscription-checkout) | `DONE` | Yes | Clean | 15/15 | @auth, @conflict, @not-found, @security, @validation | `verified` | $6.8400 / $18.00 | $0.7200 |
-| `BILL-003` (billing-ops-and-alerts) | `BUILD` (active) | Yes | Clean | 9 def | @not-found, @security, @validation | `unverified` | $3.1500 / $15.00 | $0.0000 |
-| `BILL-004` (team-seat-management) | `SPEC` | No | Clean | 3 def | @conflict, @validation | `unverified` | — | — |
+| Spec | Group | Phase | Approved | Drift | Scenarios | Negative Tags | Verification | Spend / Budget | Rework |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `BILL-ADM-001` (billing-ops-and-alerts) | `ADM` (admin) | `BUILD` (active) | Yes | Clean | 9 def | @not-found, @security, @validation | `unverified` | $3.1500 / $15.00 | $0.0000 |
+| `BILL-CUS-001` (subscription-checkout) | `CUS` (customer) | `DONE` | Yes | Clean | 15/15 | @auth, @conflict, @not-found, @security, @validation | `verified` | $6.8400 / $18.00 | $0.7200 |
+| `BILL-CUS-002` (team-seat-management) | `CUS` (customer) | `SPEC` | No | Clean | 3 def | @conflict, @validation | `unverified` | — | — |
+| `BILL-FND-001` (environments) | `FND` (foundation) | `DONE` | Yes | Clean | 3/3 | @security, @validation | `verified` | — | — |
+| `BILL-FND-002` (devops) | `FND` (foundation) | `DONE` | Yes | Clean | 5/5 | @security, @validation | `verified` | — | — |
+| `BILL-FND-003` (database) | `FND` (foundation) | `DONE` | Yes | Clean | 3/3 | @security, @validation | `verified` | — | — |
+| `BILL-FND-004` (backend) | `FND` (foundation) | `DONE` | Yes | Clean | 6/6 | @auth, @not-found, @security, @validation | `verified` | — | — |
+| `BILL-FND-005` (frontend) | `FND` (foundation) | `DONE` | Yes | Clean | 13/13 | @auth, @not-found, @validation | `verified` | — | — |
+| `BILL-WEB-001` (pricing-and-plans) | `WEB` (web) | `DONE` | Yes | Clean | 13/13 | @conflict, @not-found, @validation | `verified` | $3.4200 / $12.00 | $0.0000 |
 
 ## Surface Coverage
 

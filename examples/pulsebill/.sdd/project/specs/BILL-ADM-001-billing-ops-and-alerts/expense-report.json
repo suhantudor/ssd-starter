@@ -1,0 +1,145 @@
+{
+  "schemaVersion": "1.1.0",
+  "specId": "BILL-ADM-001",
+  "featureSlug": "billing-ops-and-alerts",
+  "status": "ACTIVE",
+  "conversationIds": [
+    "20000003-0001-4001-8001-000000000001"
+  ],
+  "generatedAt": "2026-12-21T11:42:08.000Z",
+  "currency": "USD",
+  "budget": {
+    "limitUsd": 15,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "spentUsd": 3.15,
+    "utilizationPct": 21,
+    "status": "within_budget"
+  },
+  "totals": {
+    "modelInvocations": 14,
+    "toolCalls": 27,
+    "failedToolCalls": 0,
+    "wallClockSeconds": 510,
+    "inputTokens": 430000,
+    "cacheReadTokens": 1820000,
+    "outputTokens": 78000,
+    "cacheHitRatePct": 80.89,
+    "reworkInvocations": 0,
+    "reworkCostUsd": 0,
+    "subagentCostUsd": 0,
+    "costUsd": 3.15
+  },
+  "byPhase": [
+    {
+      "phase": "SPEC",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "inputTokens": 95000,
+      "cacheReadTokens": 310000,
+      "outputTokens": 15000,
+      "durationSeconds": 105,
+      "costUsd": 0.72
+    },
+    {
+      "phase": "SCENARIOS",
+      "invocations": 4,
+      "toolCalls": 7,
+      "failedToolCalls": 0,
+      "inputTokens": 115000,
+      "cacheReadTokens": 480000,
+      "outputTokens": 20000,
+      "durationSeconds": 140,
+      "costUsd": 0.89
+    },
+    {
+      "phase": "TESTS",
+      "invocations": 2,
+      "toolCalls": 4,
+      "failedToolCalls": 0,
+      "inputTokens": 55000,
+      "cacheReadTokens": 240000,
+      "outputTokens": 10000,
+      "durationSeconds": 70,
+      "costUsd": 0.34
+    },
+    {
+      "phase": "BUILD",
+      "invocations": 5,
+      "toolCalls": 11,
+      "failedToolCalls": 0,
+      "inputTokens": 165000,
+      "cacheReadTokens": 790000,
+      "outputTokens": 33000,
+      "durationSeconds": 195,
+      "costUsd": 1.2
+    }
+  ],
+  "byModel": [
+    {
+      "model": "gemini-4-neon",
+      "pricingSource": "pricing.json",
+      "invocations": 7,
+      "inputTokens": 210000,
+      "cacheReadTokens": 790000,
+      "outputTokens": 35000,
+      "costUsd": 1.98
+    },
+    {
+      "model": "gemini-2.5-flash",
+      "pricingSource": "pricing.json",
+      "invocations": 7,
+      "inputTokens": 220000,
+      "cacheReadTokens": 1030000,
+      "outputTokens": 43000,
+      "costUsd": 1.17
+    }
+  ],
+  "byTask": [
+    {
+      "taskId": "T1",
+      "invocations": 2,
+      "toolCalls": 4,
+      "failedToolCalls": 0,
+      "costUsd": 0.56
+    },
+    {
+      "taskId": "T2",
+      "invocations": 3,
+      "toolCalls": 7,
+      "failedToolCalls": 0,
+      "costUsd": 0.84
+    },
+    {
+      "taskId": "T3",
+      "invocations": 2,
+      "toolCalls": 4,
+      "failedToolCalls": 0,
+      "costUsd": 0.48
+    }
+  ],
+  "subagents": [],
+  "scenarioMetrics": {
+    "totalScenarios": 9,
+    "executedScenarios": 0,
+    "passedScenarios": null,
+    "failedScenarios": null,
+    "skippedScenarios": null,
+    "unexecutedScenarios": 9,
+    "costPerScenarioUsd": 0.35,
+    "costPerPassingScenarioUsd": null,
+    "contractCoverage": {
+      "hasHappyPath": true,
+      "negativeTagsFound": [
+        "@not-found",
+        "@security",
+        "@validation"
+      ],
+      "missingScopeTags": 0,
+      "missingSpecTags": 0
+    }
+  },
+  "efficiencyHints": [],
+  "scopeType": "spec"
+}

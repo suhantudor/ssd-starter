@@ -18,6 +18,35 @@
     "ledgerFile": { "type": "string" },
     "workspaces": { "type": "object" },
     "surfaces": { "type": "object" },
+    "grouping": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["auto", "enabled", "disabled"] },
+        "defaultGroup": { "type": "string" },
+        "foundationCode": { "type": ["string", "null", "boolean"] },
+        "minGroupsToActivate": { "type": "integer", "minimum": 2 }
+      }
+    },
+    "groups": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "label": { "type": "string" },
+              "aliases": { "type": "array", "items": { "type": "string" } },
+              "routePrefixes": { "type": "array", "items": { "type": "string" } },
+              "paths": { "type": "array", "items": { "type": "string" } },
+              "scope": { "type": "string" },
+              "fallback": { "type": "boolean" }
+            }
+          }
+        ]
+      }
+    },
     "discovery": {
       "type": "object",
       "properties": {

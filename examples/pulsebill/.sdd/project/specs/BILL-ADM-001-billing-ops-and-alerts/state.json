@@ -1,0 +1,17 @@
+{
+  "specId": "BILL-ADM-001",
+  "featureSlug": "billing-ops-and-alerts",
+  "active": true,
+  "phase": "BUILD",
+  "approved": true,
+  "approvedAt": "2026-12-22T23:16:04.257Z",
+  "approvedHash": "ca2e7523b06eb4433955acca92d56edd48c448c42846102d116b29faf2950909",
+  "activeTask": "T3",
+  "budgetUsd": 15,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "type": "feature",
+  "group": "admin",
+  "groupCode": "ADM"
+}

@@ -2627,9 +2627,164 @@ Feature: Docs
     const stopGate = runHook("budget-gate.mjs", { ...common, hookEventName: "PreInvocation", invocationNum: 2 }, coreRoot);
     expectEqual(stopGate.terminationBehavior, "terminate");
 
+    testSpecIdGrouping();
+
     process.stdout.write("All sdd-kit checks passed.\n");
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+function testSpecIdGrouping() {
+  const lpDir = mkdtempSync(join(tmpdir(), "sdd-group-lp-"));
+  const goDir = mkdtempSync(join(tmpdir(), "sdd-group-go-"));
+  const cfgDir = mkdtempSync(join(tmpdir(), "sdd-group-cfg-"));
+  const disDir = mkdtempSync(join(tmpdir(), "sdd-group-dis-"));
+  const fndDir = mkdtempSync(join(tmpdir(), "sdd-group-fnd-"));
+  try {
+    // 1. Landing page stays flat (mode: "auto", < 2 groups detected)
+    mkdirSync(join(lpDir, "src", "app", "pricing"), { recursive: true });
+    mkdirSync(join(lpDir, "src", "app", "about"), { recursive: true });
+    mkdirSync(join(lpDir, "src", "app", "contact"), { recursive: true });
+    mkdirSync(join(lpDir, "src", "app", "blog", "[slug]"), { recursive: true });
+    mkdirSync(join(lpDir, "src", "app", "api", "contact"), { recursive: true });
+    writeFileSync(join(lpDir, "next.config.ts"), "export default {};\n");
+    writeFileSync(join(lpDir, "src", "app", "page.tsx"), "export default function Home() {}\n");
+    writeFileSync(join(lpDir, "src", "app", "pricing", "page.tsx"), "export default function Pricing() {}\n");
+    writeFileSync(join(lpDir, "src", "app", "about", "page.tsx"), "export default function About() {}\n");
+    writeFileSync(join(lpDir, "src", "app", "contact", "page.tsx"), "export default function Contact() {}\n");
+    writeFileSync(join(lpDir, "src", "app", "blog", "[slug]", "page.tsx"), "export default function Blog() {}\n");
+    writeFileSync(join(lpDir, "src", "app", "api", "contact", "route.ts"), "export function POST() {}\n");
+
+    runCli("init.mjs", ["--dir", lpDir, "--prefix", "LP"]);
+    const lpCore = join(lpDir, ".sdd", "core");
+    const lpScan = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", lpDir], lpDir, lpCore));
+    expectEqual(lpScan.groupingActive, false, "landing page keeps groupingActive=false");
+    expectEqual(lpScan.foundations[0].specId, "LP-001", "landing page foundation stays LP-001");
+    expectTrue(lpScan.specs.filter((s) => s.type !== "foundation").every((s) => /^LP-\d{3}$/.test(s.specId)), "landing page features stay LP-NNN");
+
+    // 2. Stack-agnostic auto-detection with custom names (Go routes, zero config.groups)
+    mkdirSync(join(goDir, "internal", "routes"), { recursive: true });
+    writeFileSync(join(goDir, "go.mod"), "module example.com/fleet\n\ngo 1.22\n");
+    writeFileSync(
+      join(goDir, "internal", "routes", "routes.go"),
+      [
+        "package routes",
+        "func Register(mux *http.ServeMux) {",
+        '  mux.HandleFunc("/merchant/catalog", h)',
+        '  mux.HandleFunc("/merchant/payouts", h)',
+        '  mux.HandleFunc("/driver/trips", h)',
+        '  mux.HandleFunc("/driver/earnings", h)',
+        '  mux.HandleFunc("/pricing", h)',
+        "}",
+      ].join("\n"),
+    );
+
+    runCli("init.mjs", ["--dir", goDir, "--prefix", "GO", "--no-foundations"]);
+    const goCfgPath = join(goDir, ".sdd", "project", "config.json");
+    const goCfg = JSON.parse(readFileSync(goCfgPath, "utf8"));
+    goCfg.discovery = { foundations: "auto", customFoundations: [] };
+    writeFileSync(goCfgPath, JSON.stringify(goCfg, null, 2));
+    const goCore = join(goDir, ".sdd", "core");
+    const goScan = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", goDir], goDir, goCore));
+    expectEqual(goScan.groupingActive, true, "multi-area Go repo activates grouping automatically");
+    expectEqual(goScan.foundations[0].specId, "GO-FND-001", "auto-grouped Go foundations use GO-FND-001");
+    const goIds = goScan.specs.filter((s) => s.type !== "foundation").map((s) => s.specId);
+    expectTrue(goIds.includes("GO-MRC-001") && goIds.includes("GO-MRC-002"), "custom merchant group gets GO-MRC-001/002");
+    expectTrue(goIds.includes("GO-DRV-001") && goIds.includes("GO-DRV-002"), "custom driver group gets GO-DRV-001/002");
+    expectTrue(goIds.includes("GO-WEB-001"), "unprefixed /pricing falls into GO-WEB-001");
+
+    // 3. init --groups admin:ADM,customer:CUS,web:WEB + sdd new --group + duplicate slugs + tree/explain/search
+    runCli("init.mjs", ["--dir", cfgDir, "--prefix", "APP", "--groups", "admin:ADM,customer:CUS,web:WEB"]);
+    const cfgCore = join(cfgDir, ".sdd", "core");
+    expectEqual(existsSync(join(cfgDir, ".sdd", "project", "specs", "APP-FND-001-environments", "state.json")), true, "init --groups scaffolds APP-FND-001");
+    expectEqual(existsSync(join(cfgDir, ".sdd", "project", "specs", "APP-FND-005-frontend", "state.json")), true, "init --groups scaffolds APP-FND-005");
+
+    runCli("sdd.mjs", ["new", "orders", "--group", "admin", "--dir", cfgDir], cfgDir, cfgCore);
+    runCli("sdd.mjs", ["new", "orders", "--group", "customer", "--dir", cfgDir], cfgDir, cfgCore);
+    expectEqual(existsSync(join(cfgDir, ".sdd", "project", "specs", "APP-ADM-001-orders", "state.json")), true, "new --group admin creates APP-ADM-001-orders");
+    expectEqual(existsSync(join(cfgDir, ".sdd", "project", "specs", "APP-CUS-001-orders", "state.json")), true, "new --group customer creates APP-CUS-001-orders");
+
+    const expAdmin = JSON.parse(runCli("sdd.mjs", ["explain", "admin/orders", "--json", "--dir", cfgDir], cfgDir, cfgCore));
+    expectEqual(expAdmin.specId, "APP-ADM-001", "explain admin/orders resolves APP-ADM-001");
+    const expCus = JSON.parse(runCli("sdd.mjs", ["explain", "customer/orders", "--json", "--dir", cfgDir], cfgDir, cfgCore));
+    expectEqual(expCus.specId, "APP-CUS-001", "explain customer/orders resolves APP-CUS-001");
+
+    const treeAdminJson = JSON.parse(runCli("sdd.mjs", ["tree", "--group", "admin", "--json", "--dir", cfgDir], cfgDir, cfgCore));
+    expectEqual(treeAdminJson.specs.length, 1, "tree --group admin filters to 1 spec");
+    expectEqual(treeAdminJson.specs[0].specId, "APP-ADM-001", "tree --group admin returns APP-ADM-001");
+
+    const treeText = runCli("sdd.mjs", ["tree", "--dir", cfgDir], cfgDir, cfgCore);
+    expectMatch(treeText, /Foundations \(5\)/, "grouped tree shows Foundations (5)");
+    expectMatch(treeText, /Admin \[ADM\] \(1\)/, "grouped tree shows Admin [ADM] (1)");
+    expectMatch(treeText, /Customer \[CUS\] \(1\)/, "grouped tree shows Customer [CUS] (1)");
+
+    // doctor rejects duplicate group codes
+    const badCfgPath = join(cfgDir, ".sdd", "project", "config.json");
+    const badCfg = JSON.parse(readFileSync(badCfgPath, "utf8"));
+    badCfg.groups.ops = "ADM";
+    writeFileSync(badCfgPath, JSON.stringify(badCfg, null, 2));
+    const badDoc = JSON.parse(runCli("sdd.mjs", ["doctor", "--json", "--dir", cfgDir], cfgDir, cfgCore));
+    const schemaCheck = badDoc.checks.find((c) => c.name === "schema-config");
+    expectEqual(schemaCheck.ok, false, "doctor flags duplicate group code ADM");
+    expectMatch(schemaCheck.detail, /duplicate group code/, "doctor explains duplicate group code");
+
+    // 4. grouping.mode: "disabled" forces flat IDs even on multi-area repo
+    mkdirSync(join(disDir, "src", "routes"), { recursive: true });
+    writeFileSync(
+      join(disDir, "src", "routes", "app.ts"),
+      'app.get("/admin/users", h); app.get("/customer/orders", h); app.get("/pricing", h);\n',
+    );
+    runCli("init.mjs", ["--dir", disDir, "--prefix", "DIS", "--no-foundations"]);
+    const disCfgPath = join(disDir, ".sdd", "project", "config.json");
+    const disCfg = JSON.parse(readFileSync(disCfgPath, "utf8"));
+    disCfg.grouping = { mode: "disabled" };
+    disCfg.discovery = { foundations: "auto", customFoundations: [] };
+    writeFileSync(disCfgPath, JSON.stringify(disCfg, null, 2));
+    const disScan = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", disDir], disDir, join(disDir, ".sdd", "core")));
+    expectEqual(disScan.groupingActive, false, "grouping.mode=disabled forces flat IDs");
+    expectEqual(disScan.foundations[0].specId, "DIS-001", "disabled grouping keeps foundations flat");
+
+    // 5. Custom foundationCode ("CORE" and "")
+    runCli("init.mjs", ["--dir", fndDir, "--prefix", "CR", "--groups", "admin:ADM,web:WEB", "--foundation-code", "CORE"]);
+    expectEqual(existsSync(join(fndDir, ".sdd", "project", "specs", "CR-CORE-001-environments", "state.json")), true, "custom --foundation-code CORE produces CR-CORE-001");
+    const fndOffDir = mkdtempSync(join(tmpdir(), "sdd-group-fndoff-"));
+    try {
+      runCli("init.mjs", ["--dir", fndOffDir, "--prefix", "NF", "--groups", "admin:ADM,web:WEB", "--foundation-code", "none"]);
+      expectEqual(existsSync(join(fndOffDir, ".sdd", "project", "specs", "NF-001-environments", "state.json")), true, "--foundation-code none keeps foundations as NF-001");
+      runCli("sdd.mjs", ["new", "users", "--group", "admin", "--dir", fndOffDir], fndOffDir, join(fndOffDir, ".sdd", "core"));
+      expectEqual(existsSync(join(fndOffDir, ".sdd", "project", "specs", "NF-ADM-001-users", "state.json")), true, "features still use NF-ADM-001 when foundationCode is none");
+    } finally {
+      rmSync(fndOffDir, { recursive: true, force: true });
+    }
+
+    // 6. examples/pulsebill end-to-end verification
+    const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
+    const exampleDir = join(repoRoot, "examples", "pulsebill");
+    const coreRoot = join(repoRoot, ".sdd", "core");
+    const exDoc = JSON.parse(runCli("sdd.mjs", ["doctor", "--json", "--dir", exampleDir], exampleDir, coreRoot));
+    expectEqual(exDoc.checks.find((c) => c.name === "schema-config").ok, true, "pulsebill config passes schema validation");
+    expectEqual(exDoc.checks.find((c) => c.name === "spec-drift").ok, true, "pulsebill specs have zero drift");
+    expectMatch(exDoc.checks.find((c) => c.name === "foundations").detail, /5\/5 foundation specs present/, "pulsebill has 5/5 foundation specs");
+
+    const exTree = JSON.parse(runCli("sdd.mjs", ["tree", "--json", "--dir", exampleDir], exampleDir, coreRoot));
+    expectEqual(exTree.specs.length, 9, "pulsebill has 9 specs total");
+    for (const id of ["BILL-FND-001", "BILL-FND-002", "BILL-FND-003", "BILL-FND-004", "BILL-FND-005", "BILL-WEB-001", "BILL-CUS-001", "BILL-ADM-001"]) {
+      runCli("sdd.mjs", ["audit", "--spec", id, "--dir", exampleDir], exampleDir, coreRoot);
+    }
+    let clarifyBlocked = false;
+    try {
+      runCli("sdd.mjs", ["approve", "--spec", "BILL-CUS-002", "--dir", exampleDir], exampleDir, coreRoot);
+    } catch {
+      clarifyBlocked = true;
+    }
+    expectEqual(clarifyBlocked, true, "pulsebill BILL-CUS-002 still blocked by Clarify Gate");
+  } finally {
+    rmSync(lpDir, { recursive: true, force: true });
+    rmSync(goDir, { recursive: true, force: true });
+    rmSync(cfgDir, { recursive: true, force: true });
+    rmSync(disDir, { recursive: true, force: true });
+    rmSync(fndDir, { recursive: true, force: true });
   }
 }
 

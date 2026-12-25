@@ -1,0 +1,22 @@
+{
+  "specId": "BILL-FND-001",
+  "featureSlug": "environments",
+  "type": "foundation",
+  "domain": "foundation",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    ".env.example",
+    "src/env.ts"
+  ],
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-17T10:00:00.000Z",
+  "approvedHash": "fa9672d118a695ec3f100a898583a9417b83cce2fefea1ccd02d904d2e87311c",
+  "activeTask": null,
+  "budgetUsd": 10,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false
+}

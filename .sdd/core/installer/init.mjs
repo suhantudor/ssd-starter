@@ -8,6 +8,11 @@ import {
   parseFoundationsFlag,
   scaffoldFoundationSpecs,
 } from "../scripts/lib/foundations.mjs";
+import {
+  DEFAULT_GROUPING_CONFIG,
+  normalizeGroupCode,
+  parseGroupsFlag,
+} from "../scripts/lib/grouping.mjs";
 import { syncIdeTargets, VALID_IDE_TARGETS } from "../scripts/lib/ide-sync.mjs";
 import { syncPluginsJson } from "../scripts/lib/plugins-cli.mjs";
 import {
@@ -92,6 +97,8 @@ Options:
   --protected <paths>     Comma-separated protected path prefixes
   --project-name <name>   Override projectName in .sdd/project/config.json
   --prefix <PREFIX>       Project ID prefix for Specs (e.g., GK, CC, APP)
+  --groups <list>         Optional spec-ID groups (e.g., admin,customer,web or merchant:MRC,driver:DRV,web:WEB)
+  --foundation-code <ID>  Code for foundation specs when grouping is active (default: FND)
   --plugins <list>        Comma-separated core plugins to enable (e.g., sdd-security,sdd-docs)
   --profile <name>        Rigor profile (${VALID_PROFILES.join(" | ")}) (default: standard)
   --ide <list>            Comma-separated IDE targets (${VALID_IDE_TARGETS.join(", ")})
@@ -121,6 +128,8 @@ function parseArgs(argv) {
     adapter: null,
     projectName: null,
     prefix: null,
+    groupsRaw: null,
+    foundationCodeRaw: null,
     pluginsRaw: null,
     profile: "standard",
     ideRaw: null,
@@ -155,6 +164,12 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === "--prefix" && argv[i + 1]) {
       options.prefix = argv[i + 1].trim().toUpperCase();
+      i += 1;
+    } else if (token === "--groups" && argv[i + 1]) {
+      options.groupsRaw = argv[i + 1];
+      i += 1;
+    } else if (token === "--foundation-code" && argv[i + 1]) {
+      options.foundationCodeRaw = argv[i + 1];
       i += 1;
     } else if (token === "--plugins" && argv[i + 1]) {
       options.pluginsRaw = argv[i + 1];
@@ -409,6 +424,16 @@ async function main() {
   }
 
   const coreEnabled = parsePluginsFlag(opts.pluginsRaw);
+  const parsedGroups = opts.groupsRaw ? parseGroupsFlag(opts.groupsRaw) : null;
+  const foundationCode =
+    opts.foundationCodeRaw !== null
+      ? opts.foundationCodeRaw === "" || opts.foundationCodeRaw.toLowerCase() === "none"
+        ? ""
+        : normalizeGroupCode(opts.foundationCodeRaw)
+      : DEFAULT_GROUPING_CONFIG.foundationCode;
+  if (parsedGroups && foundationCode && Object.values(parsedGroups).includes(foundationCode)) {
+    throw new Error(`Foundation code "${foundationCode}" collides with a group code in --groups.`);
+  }
   const parsedFoundations = opts.noFoundations ? false : parseFoundationsFlag(opts.foundationsRaw);
   const foundationsConfig = opts.noFoundations
     ? false
@@ -475,6 +500,25 @@ async function main() {
         coreEnabled,
         projectDisabled: [],
       },
+      ...(parsedGroups
+        ? {
+            grouping: {
+              ...DEFAULT_GROUPING_CONFIG,
+              defaultGroup: Object.hasOwn(parsedGroups, "web")
+                ? "web"
+                : Object.keys(parsedGroups)[Object.keys(parsedGroups).length - 1],
+              foundationCode,
+            },
+            groups: parsedGroups,
+          }
+        : opts.foundationCodeRaw !== null
+          ? {
+              grouping: {
+                ...DEFAULT_GROUPING_CONFIG,
+                foundationCode,
+              },
+            }
+          : {}),
       discovery: {
         foundations: foundationsConfig,
         customFoundations: [],

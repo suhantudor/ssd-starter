@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "1.2.0",
+  "specId": "BILL-FND-003",
+  "featureSlug": "database",
+  "phase": "DONE",
+  "verifiedAt": "2026-12-17T12:00:00.000Z",
+  "git": {
+    "commit": "7a1d09f2b4c8e1234567890abcdef12345678901",
+    "shortCommit": "7a1d09f",
+    "branch": "main",
+    "dirty": false
+  },
+  "spec": {
+    "approved": true,
+    "approvedHash": "13eb1deeeaa2411b408a4b87232ab492e07897b84a7c9c30dfff61e28748fc54",
+    "currentHash": "13eb1deeeaa2411b408a4b87232ab492e07897b84a7c9c30dfff61e28748fc54",
+    "drifted": false
+  },
+  "scenarios": {
+    "defined": 3,
+    "hasResults": true,
+    "executed": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "negativeTags": [
+      "@security",
+      "@validation"
+    ],
+    "featureFiles": [
+      "database.feature"
+    ]
+  },
+  "verifyCommands": [
+    {
+      "command": "npx tsc --noEmit",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 2800
+    },
+    {
+      "command": "npm run lint",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 2100
+    },
+    {
+      "command": "npm test",
+      "status": "passed",
+      "exitCode": 0,
+      "durationMs": 7400
+    }
+  ],
+  "expense": {
+    "spentUsd": 1.8,
+    "reworkCostUsd": 0,
+    "subagentCostUsd": 0,
+    "cacheHitRatePct": 84.5
+  },
+  "verdict": "verified"
+}

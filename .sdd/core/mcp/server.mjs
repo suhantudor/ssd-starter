@@ -61,6 +61,7 @@ const TOOLS = [
       properties: {
         budget: { type: "boolean", description: "Include spend vs budget." },
         tasks: { type: "boolean", description: "Include task checklist items." },
+        group: { type: "string", description: "Filter by spec-ID group name or code." },
         domain: { type: "string", description: "Filter by domain metadata." },
         phase: { type: "string", description: "Filter by lifecycle phase." },
         tag: { type: "string", description: "Filter by tag." },
@@ -119,7 +120,8 @@ const TOOLS = [
         id: { type: "string", description: "Optional explicit spec ID (auto-prefixed if omitted)." },
         slug: { type: "string", description: "Kebab-case spec slug." },
         title: { type: "string", description: "Human-readable spec title." },
-        type: { type: "string", enum: ["feature", "bugfix", "hotfix", "refactor", "spike", "chore"] },
+        type: { type: "string", enum: ["feature", "bugfix", "hotfix", "refactor", "spike", "chore", "foundation"] },
+        group: { type: "string", description: "Optional spec-ID group (e.g. admin, customer, web, or custom name)." },
         domain: { type: "string", description: "Optional domain tag." },
         owner: { type: "string", description: "Optional owner/team." },
         tags: { type: "string", description: "Comma-separated tags." },
@@ -321,6 +323,7 @@ function buildCliArgs(toolName, args = {}) {
       const cli = ["tree"];
       if (args.budget) cli.push("--budget");
       if (args.tasks) cli.push("--tasks");
+      if (args.group) cli.push("--group", String(args.group));
       if (args.domain) cli.push("--domain", String(args.domain));
       if (args.phase) cli.push("--phase", String(args.phase));
       if (args.tag) cli.push("--tag", String(args.tag));
@@ -363,6 +366,7 @@ function buildCliArgs(toolName, args = {}) {
       cli.push(String(args.slug));
       if (args.title) cli.push("--title", String(args.title));
       if (args.type) cli.push("--type", String(args.type));
+      if (args.group) cli.push("--group", String(args.group));
       if (args.domain) cli.push("--domain", String(args.domain));
       if (args.owner) cli.push("--owner", String(args.owner));
       if (args.tags) cli.push("--tags", String(args.tags));

@@ -54,5 +54,33 @@
       "npm run lint",
       "npm test"
     ]
+  },
+  "grouping": {
+    "mode": "auto",
+    "defaultGroup": "web",
+    "foundationCode": "FND",
+    "minGroupsToActivate": 2
+  },
+  "groups": {
+    "admin": {
+      "code": "ADM",
+      "label": "Admin",
+      "scope": "@admin"
+    },
+    "customer": {
+      "code": "CUS",
+      "label": "Customer",
+      "scope": "@customer"
+    },
+    "web": {
+      "code": "WEB",
+      "label": "Web",
+      "scope": "@web",
+      "fallback": true
+    }
+  },
+  "discovery": {
+    "foundations": "auto",
+    "customFoundations": []
   }
 }

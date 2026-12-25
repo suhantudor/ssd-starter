@@ -1,5 +1,5 @@
 spec_id,feature_slug,status,generated_at,budget_usd,spent_usd,utilization_pct,invocations,tool_calls,failed_tool_calls,input_tokens,cache_read_tokens,output_tokens,cache_hit_rate_pct,wall_clock_seconds,scenarios_total,passed_scenarios,failed_scenarios,cost_per_scenario_usd,cost_per_passing_scenario_usd,rework_cost_usd,subagent_cost_usd,scope_type
-BILL-001,pricing-and-plans,DONE,2026-12-18T17:02:14.000Z,12.00,3.420000,28.50,18,34,0,480000,2400000,92000,83.33,640,13,13,0,0.263077,0.263077,0.000000,0.420000,spec
-BILL-002,subscription-checkout,DONE,2026-12-19T18:45:22.000Z,18.00,6.840000,38.00,29,58,1,920000,4480000,186000,82.96,1120,15,15,0,0.456000,0.456000,0.720000,1.380000,spec
-BILL-003,billing-ops-and-alerts,ACTIVE,2026-12-21T11:42:08.000Z,15.00,3.150000,21.00,14,27,0,430000,1820000,78000,80.89,510,9,,,0.350000,,0.000000,0.000000,spec
+BILL-WEB-001,pricing-and-plans,DONE,2026-12-18T17:02:14.000Z,12.00,3.420000,28.50,18,34,0,480000,2400000,92000,83.33,640,13,13,0,0.263077,0.263077,0.000000,0.420000,spec
+BILL-CUS-001,subscription-checkout,DONE,2026-12-19T18:45:22.000Z,18.00,6.840000,38.00,29,58,1,920000,4480000,186000,82.96,1120,15,15,0,0.456000,0.456000,0.720000,1.380000,spec
+BILL-ADM-001,billing-ops-and-alerts,ACTIVE,2026-12-21T11:42:08.000Z,15.00,3.150000,21.00,14,27,0,430000,1820000,78000,80.89,510,9,,,0.350000,,0.000000,0.000000,spec
 ADHOC,free-form,ADHOC,2026-12-21T12:10:00.000Z,10.00,1.240000,12.40,6,9,0,160000,640000,28000,80.00,210,0,,,0.000000,0.000000,0.000000,0.000000,adhoc

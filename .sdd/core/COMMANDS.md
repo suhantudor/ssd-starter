@@ -18,7 +18,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--profile lite\|standard\|strict] [--plugins <list>] [--ide <list>] [--ci <provider>] [--mode advisory\|strict] [--allow-custom-lang] [--foundations <list\|all> \| --no-foundations] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/` and 5 default foundation specs), register `.agent/plugins.json`, optionally generate IDE/CI configs, and add `"sdd"` script to `package.json`. |
+| `init` | `npx github:suhantudor/ssd-starter init [--dir <path>] [--lang <list>] [--adapter <name>] [--prefix <PREFIX>] [--groups <list>] [--foundation-code <CODE>] [--profile lite\|standard\|strict] [--plugins <list>] [--ide <list>] [--ci <provider>] [--mode advisory\|strict] [--allow-custom-lang] [--foundations <list\|all> \| --no-foundations] [--discover] [--no-pkg-script] [--interactive] [--force]` | Install `.sdd/core/`, scaffold `.sdd/project/` (incl. `plugins/` and 5 default foundation specs), register `.agent/plugins.json`, optionally generate IDE/CI configs, and add `"sdd"` script to `package.json`. |
 | `upgrade-core` | `npx github:suhantudor/ssd-starter upgrade-core [--dir <path>]` | Replace `.sdd/core/` and refresh `.agent/plugins.json` without modifying `.sdd/project/`. |
 | `upgrade` | `sdd upgrade [--dir <path>]` | Check `.sdd/project/config.json` `schemaVersion` and print core upgrade command. |
 | `doctor` | `sdd doctor [--json]` | Validate `config.json`, `budget.json`, `constitution.md`, `plugins.json`, `hooks.json`, `mcp_config.json`, `schemas/`, workflows, plugins, and spec drift. |
@@ -36,7 +36,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore\|foundation] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>]` | Create a spec (auto-assigns `<PREFIX>-001` or workspace prefix when ID is omitted) with `tasks.md` and requested scenarios (supports `--template environments\|devops\|database\|backend\|frontend`, `environments`/`database` surfaces, and `.sdd/project/templates/` overrides). |
+| `new` | `sdd new [<ID>] <slug> [--title "..."] [--budget <usd>] [--surfaces ...] [--template <name>] [--type feature\|bugfix\|hotfix\|refactor\|spike\|chore\|foundation] [--group <name>] [--domain <d>] [--owner <o>] [--tags a,b] [--workspace <w>]` | Create a spec (auto-assigns `<PREFIX>-001` or `<PREFIX>-<CODE>-001` with `--group` when ID is omitted) with `tasks.md` and requested scenarios (supports `--template environments\|devops\|database\|backend\|frontend`, `environments`/`database` surfaces, and `.sdd/project/templates/` overrides). |
 | `archive` | `sdd archive <ID-or-dir> [--unarchive]` | Move a completed spec between `.sdd/project/specs/` and `.sdd/project/archive/`. |
 | `task list` | `sdd task list [--spec <ID>] [--json]` | List checklist tasks from `tasks.md`. |
 | `task add` | `sdd task add [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs] [--tag <TAG>] <title>` | Append a numbered `T#` checkbox task with a classification to `tasks.md`. |
@@ -60,7 +60,7 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
 | `explain` | `sdd explain [ID \| /route \| file] [--json]` | Explain project overview, a spec, or reverse-lookup route/file ownership and guard status. |
-| `tree` | `sdd tree [--budget] [--tasks] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]` | Print ASCII tree of Project → Specs → Tasks (grouped into `Foundations` and `Features` when foundation specs exist) with optional filtering. |
+| `tree` | `sdd tree [--budget] [--tasks] [--group <g>] [--flat] [--domain <d>] [--phase <p>] [--tag <t>] [--workspace <w>] [--include-archived] [--json]` | Print ASCII tree of Project → Foundations / Groups → Specs → Tasks with optional filtering and budget rollups. |
 | `search` | `sdd search <query> [--json]` | Search specs, `spec.md`, and `tasks.md`. |
 | `coverage` | `sdd coverage [--fail-under <pct>] [--include-spec-md] [--include-dev] [--json]` | Check API/UI route coverage across `scenarios/*.feature`. |
 | `dashboard` | `sdd dashboard [--out <path> \| --stdout]` | Generate `.sdd/project/dashboard.md`. |

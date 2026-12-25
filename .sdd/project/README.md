@@ -13,14 +13,14 @@
 
 ## Example Specs
 
-For full, runnable real-world example specs covering **all 13 templates** in `.sdd/core/templates/` (web, API, UI, flow, accessibility, SEO, security, webhook, integration, and CLI surfaces across every lifecycle stage), see **[examples/README.md](../../examples/README.md)** (`examples/pulsebill/`, specs `BILL-001`–`BILL-004`).
+For full, runnable real-world example specs covering **spec-ID grouping** (`FND`, `ADM`, `CUS`, `WEB`), all 5 foundations, and every core template, see **[examples/README.md](../../examples/README.md)** (`examples/pulsebill/`, specs `BILL-FND-001`–`005`, `BILL-ADM-001`, `BILL-CUS-001`–`002`, `BILL-WEB-001`).
 
 ```bash
 # Inspect the PulseBill example specs
 node .sdd/core/scripts/sdd.mjs tree --budget --tasks --dir examples/pulsebill
 node .sdd/core/scripts/sdd.mjs budget --dir examples/pulsebill
-node .sdd/core/scripts/sdd.mjs explain BILL-001 --dir examples/pulsebill
-node .sdd/core/scripts/sdd.mjs audit --spec BILL-001 --dir examples/pulsebill
+node .sdd/core/scripts/sdd.mjs explain BILL-WEB-001 --dir examples/pulsebill
+node .sdd/core/scripts/sdd.mjs audit --spec BILL-WEB-001 --dir examples/pulsebill
 ```
 
 ## Inspecting This Root Workspace

@@ -1,0 +1,24 @@
+{
+  "specId": "BILL-FND-005",
+  "featureSlug": "frontend",
+  "type": "foundation",
+  "domain": "foundation",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    "next.config.ts",
+    "src/app/layout.tsx",
+    "src/app/globals.css",
+    "src/app/error.tsx"
+  ],
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-17T10:00:00.000Z",
+  "approvedHash": "61ef1f85199a2583863c2a86789cda1697d43d1f1660c630f579d7d23a5ed3c1",
+  "activeTask": null,
+  "budgetUsd": 12,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false
+}

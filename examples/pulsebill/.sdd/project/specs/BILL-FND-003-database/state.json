@@ -1,0 +1,23 @@
+{
+  "specId": "BILL-FND-003",
+  "featureSlug": "database",
+  "type": "foundation",
+  "domain": "foundation",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    "drizzle.config.ts",
+    "src/db/index.ts",
+    "src/db/seed.ts"
+  ],
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-17T10:00:00.000Z",
+  "approvedHash": "13eb1deeeaa2411b408a4b87232ab492e07897b84a7c9c30dfff61e28748fc54",
+  "activeTask": null,
+  "budgetUsd": 10,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false
+}

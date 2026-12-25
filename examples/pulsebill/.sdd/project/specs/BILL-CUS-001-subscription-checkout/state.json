@@ -1,0 +1,17 @@
+{
+  "specId": "BILL-CUS-001",
+  "featureSlug": "subscription-checkout",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-22T23:16:04.219Z",
+  "approvedHash": "15fd4e43f35404cf9946844514c728e8474005217c239eec5969eb5cdcdb9c85",
+  "activeTask": null,
+  "budgetUsd": 18,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "type": "feature",
+  "group": "customer",
+  "groupCode": "CUS"
+}

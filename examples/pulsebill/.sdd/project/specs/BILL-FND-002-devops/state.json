@@ -1,0 +1,23 @@
+{
+  "specId": "BILL-FND-002",
+  "featureSlug": "devops",
+  "type": "foundation",
+  "domain": "foundation",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    ".github/workflows/ci.yml",
+    "Dockerfile",
+    "vercel.json"
+  ],
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-17T10:00:00.000Z",
+  "approvedHash": "c5df999d7fa0d78968f4f4604565d8f60d2174156af729d2e99f1be29f053820",
+  "activeTask": null,
+  "budgetUsd": 12,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false
+}

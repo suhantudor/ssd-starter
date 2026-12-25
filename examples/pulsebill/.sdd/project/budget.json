@@ -21,17 +21,32 @@
     "enforce": false
   },
   "specs": {
-    "BILL-001": {
+    "BILL-FND-001": {
+      "budgetUsd": 10
+    },
+    "BILL-FND-002": {
       "budgetUsd": 12
     },
-    "BILL-002": {
-      "budgetUsd": 18
+    "BILL-FND-003": {
+      "budgetUsd": 10
     },
-    "BILL-003": {
+    "BILL-FND-004": {
+      "budgetUsd": 12
+    },
+    "BILL-FND-005": {
+      "budgetUsd": 12
+    },
+    "BILL-ADM-001": {
       "budgetUsd": 15
     },
-    "BILL-004": {
+    "BILL-CUS-001": {
+      "budgetUsd": 18
+    },
+    "BILL-CUS-002": {
       "budgetUsd": 10
+    },
+    "BILL-WEB-001": {
+      "budgetUsd": 12
     }
   }
 }

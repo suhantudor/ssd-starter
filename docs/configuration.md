@@ -19,6 +19,17 @@ Validated against `.sdd/core/schemas/config.schema.json` by `sdd doctor`:
   "ledgerFile": ".sdd/project/ledger.csv",
   "workspaces": {},
   "surfaces": {},
+  "grouping": {
+    "mode": "auto",
+    "defaultGroup": "web",
+    "foundationCode": "FND",
+    "minGroupsToActivate": 2
+  },
+  "groups": {
+    "admin": "ADM",
+    "customer": "CUS",
+    "web": "WEB"
+  },
   "discovery": {
     "scanners": "auto",
     "customScanners": [],
@@ -77,6 +88,27 @@ Validated against `.sdd/core/schemas/config.schema.json` by `sdd doctor`:
 - **`lite`**: `SPEC -> BUILD -> VERIFY -> DONE`, scenarios optional, advisory guard.
 - **`standard`** (default): `SPEC -> SCENARIOS -> TESTS -> BUILD -> VERIFY -> DONE`, scenarios required, advisory guard.
 - **`strict`**: Adds `SECURITY_REVIEW`, enforces sequential/custom phase transitions, requires negative contract tags and `verification.json`, enables strict + shell-write guards.
+
+### Spec-ID Grouping (`grouping` & `groups`)
+
+`sdd-kit` keeps `.sdd/project/specs/` **flat** (no nested group folders) and encodes domain/portal areas directly in the **spec ID**: `<PREFIX>-<CODE>-<NNN>-<slug>` (e.g., `APP-ADM-001-users`, `APP-CUS-001-orders`, `APP-WEB-001-pricing`, and `APP-FND-001-environments` for foundations).
+
+- **`grouping.mode`**:
+  - `"auto"` (default): `sdd discover` inspects generic route segments and directory tokens across all 16 languages (zero framework-specific paths). **Landing pages stay flat** (`<PREFIX>-001`..`<PREFIX>-005` foundations, `<PREFIX>-006+` features) when fewer than `minGroupsToActivate` (default `2`) distinct groups are detected.
+  - `"enabled"`: Always assign `<PREFIX>-<CODE>-<NNN>` IDs using `defaultGroup` when `--group` is omitted.
+  - `"disabled"`: Force flat `<PREFIX>-<NNN>` IDs even on multi-area repositories.
+- **`grouping.foundationCode`**: Short code for foundation specs when grouping is active (default `"FND"`). Set to `""`, `null`, or `false` to keep foundations as `<PREFIX>-001`..`005`.
+- **`groups`**: Optional map supporting any custom names — either shorthand strings (`"merchant": "MRC", "driver": "DRV"`) or objects:
+
+```json
+"groups": {
+  "admin": { "code": "ADM", "label": "Admin", "aliases": ["ops"], "scope": "@admin" },
+  "customer": { "code": "CUS", "label": "Customer", "scope": "@customer" },
+  "web": { "code": "WEB", "label": "Web", "scope": "@web", "fallback": true }
+}
+```
+
+Optional `routePrefixes` and `paths` properties can be added inside a group object for unusual layouts, but are never required or hardcoded.
 
 ### Monorepo `workspaces`
 

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { matchesPathPatterns } from "./glob.mjs";
+import { getEffectiveAllowedScopes, normalizeGroupsConfig } from "./grouping.mjs";
 import { resolveWorkspaceForPath } from "./profiles.mjs";
 import {
   checkSpecDrift,
@@ -63,12 +64,20 @@ function explainProject(workspaceDir, config, json) {
   const currency = loadBudgetConfig(workspaceDir, config).currency || "USD";
   const fmt = (v, d = 4) => formatCurrency(v, currency, d);
 
+  const { groups: configuredGroups } = normalizeGroupsConfig(config);
+  const groupsSummary = Array.from(configuredGroups.values()).map((g) => ({
+    group: g.key,
+    code: g.code,
+    label: g.label,
+  }));
+
   const data = {
     kind: "project",
     projectName: config.projectName || basename(workspaceDir),
     idPrefix: resolveIdPrefix(config),
     profile: config.profile || "standard",
     languages: config.languages || [],
+    groups: groupsSummary,
     workspaces: Object.keys(config.workspaces || {}),
     adapter: config.bdd?.adapter || "none",
     guardMode: config.guard?.mode || "advisory",
@@ -102,6 +111,7 @@ function explainProject(workspaceDir, config, json) {
   const lines = [
     `Project: ${data.projectName} (prefix: ${data.idPrefix}, profile: ${data.profile})`,
     `Stack:   ${data.languages.join(", ") || "unspecified"} | Adapter: ${data.adapter} | Guard: ${data.guardMode}${data.workspaces.length > 0 ? ` | Workspaces: ${data.workspaces.join(", ")}` : ""}`,
+    ...(data.groups.length > 0 ? [`Groups:  ${data.groups.map((g) => `${g.group}(${g.code})`).join(", ")}`] : []),
     `Focus:   ${focusText}`,
     `Specs:   ${data.specs}${phases ? ` (${phases})` : ""}`,
     `Routes:  ${data.coveredRoutes}/${data.totalRoutes} covered (${data.coveragePct.toFixed(1)}%)`,
@@ -115,7 +125,7 @@ function explainProject(workspaceDir, config, json) {
 function explainSpec(workspaceDir, config, spec, json) {
   const { specDir, state } = spec;
   const drift = checkSpecDrift(specDir, state);
-  const features = inspectFeatureFiles(specDir, config.bdd?.scopes || [], state.specId);
+  const features = inspectFeatureFiles(specDir, getEffectiveAllowedScopes(config), state.specId);
   const tasks = parseTasksFile(specDir);
   const report = readJsonSafe(join(specDir, "expense-report.json"), null);
   const budget = resolveSpecBudget(workspaceDir, config, state.specId, state);
@@ -130,6 +140,8 @@ function explainSpec(workspaceDir, config, spec, json) {
     specId: state.specId,
     slug: state.featureSlug,
     type: state.type || "feature",
+    group: state.group || null,
+    groupCode: state.groupCode || null,
     domain: state.domain || null,
     workspace: state.workspace || null,
     tags: Array.isArray(state.tags) ? state.tags : [],
@@ -154,6 +166,7 @@ function explainSpec(workspaceDir, config, spec, json) {
   }
 
   const metaParts = [data.type];
+  if (data.group) metaParts.push(`group=${data.group}${data.groupCode ? `(${data.groupCode})` : ""}`);
   if (data.domain) metaParts.push(`domain=${data.domain}`);
   if (data.workspace) metaParts.push(`workspace=${data.workspace}`);
   if (data.tags.length > 0) metaParts.push(`tags=${data.tags.join(",")}`);

@@ -1,0 +1,182 @@
+{
+  "schemaVersion": "1.1.0",
+  "specId": "BILL-WEB-001",
+  "featureSlug": "pricing-and-plans",
+  "status": "DONE",
+  "conversationIds": [
+    "20000001-0001-4001-8001-000000000001",
+    "20000001-0001-4001-8001-000000000002"
+  ],
+  "generatedAt": "2026-12-18T17:02:14.000Z",
+  "currency": "USD",
+  "budget": {
+    "limitUsd": 12,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "spentUsd": 3.42,
+    "utilizationPct": 28.5,
+    "status": "within_budget"
+  },
+  "totals": {
+    "modelInvocations": 18,
+    "toolCalls": 34,
+    "failedToolCalls": 0,
+    "wallClockSeconds": 640,
+    "inputTokens": 480000,
+    "cacheReadTokens": 2400000,
+    "outputTokens": 92000,
+    "cacheHitRatePct": 83.33,
+    "reworkInvocations": 0,
+    "reworkCostUsd": 0,
+    "subagentCostUsd": 0.42,
+    "costUsd": 3.42
+  },
+  "byPhase": [
+    {
+      "phase": "SPEC",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "inputTokens": 80000,
+      "cacheReadTokens": 280000,
+      "outputTokens": 14000,
+      "durationSeconds": 95,
+      "costUsd": 0.62
+    },
+    {
+      "phase": "SCENARIOS",
+      "invocations": 4,
+      "toolCalls": 7,
+      "failedToolCalls": 0,
+      "inputTokens": 105000,
+      "cacheReadTokens": 460000,
+      "outputTokens": 19000,
+      "durationSeconds": 135,
+      "costUsd": 0.84
+    },
+    {
+      "phase": "TESTS",
+      "invocations": 3,
+      "toolCalls": 6,
+      "failedToolCalls": 0,
+      "inputTokens": 70000,
+      "cacheReadTokens": 390000,
+      "outputTokens": 13000,
+      "durationSeconds": 90,
+      "costUsd": 0.41
+    },
+    {
+      "phase": "BUILD",
+      "invocations": 5,
+      "toolCalls": 11,
+      "failedToolCalls": 0,
+      "inputTokens": 155000,
+      "cacheReadTokens": 840000,
+      "outputTokens": 34000,
+      "durationSeconds": 220,
+      "costUsd": 1.13
+    },
+    {
+      "phase": "VERIFY",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "inputTokens": 70000,
+      "cacheReadTokens": 430000,
+      "outputTokens": 12000,
+      "durationSeconds": 100,
+      "costUsd": 0.42
+    }
+  ],
+  "byModel": [
+    {
+      "model": "gemini-4-neon",
+      "pricingSource": "pricing.json",
+      "invocations": 10,
+      "inputTokens": 270000,
+      "cacheReadTokens": 1170000,
+      "outputTokens": 45000,
+      "costUsd": 2.38
+    },
+    {
+      "model": "gemini-2.5-flash",
+      "pricingSource": "pricing.json",
+      "invocations": 8,
+      "inputTokens": 210000,
+      "cacheReadTokens": 1230000,
+      "outputTokens": 47000,
+      "costUsd": 1.04
+    }
+  ],
+  "byTask": [
+    {
+      "taskId": "T1",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "costUsd": 0.52
+    },
+    {
+      "taskId": "T2",
+      "invocations": 4,
+      "toolCalls": 8,
+      "failedToolCalls": 0,
+      "costUsd": 0.78
+    },
+    {
+      "taskId": "T3",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "costUsd": 0.51
+    },
+    {
+      "taskId": "T4",
+      "invocations": 5,
+      "toolCalls": 11,
+      "failedToolCalls": 0,
+      "costUsd": 1.19
+    },
+    {
+      "taskId": "T5",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "costUsd": 0.42
+    }
+  ],
+  "subagents": [
+    {
+      "conversationId": "20000001-0001-4001-8001-000000000002",
+      "invocations": 3,
+      "toolCalls": 5,
+      "failedToolCalls": 0,
+      "inputTokens": 70000,
+      "cacheReadTokens": 430000,
+      "outputTokens": 12000,
+      "costUsd": 0.42
+    }
+  ],
+  "scenarioMetrics": {
+    "totalScenarios": 13,
+    "executedScenarios": 13,
+    "passedScenarios": 13,
+    "failedScenarios": 0,
+    "skippedScenarios": 0,
+    "unexecutedScenarios": 0,
+    "costPerScenarioUsd": 0.263077,
+    "costPerPassingScenarioUsd": 0.263077,
+    "contractCoverage": {
+      "hasHappyPath": true,
+      "negativeTagsFound": [
+        "@conflict",
+        "@not-found",
+        "@validation"
+      ],
+      "missingScopeTags": 0,
+      "missingSpecTags": 0
+    }
+  },
+  "efficiencyHints": [],
+  "scopeType": "spec"
+}

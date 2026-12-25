@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join, relative, resolve } from "node:path";
 
 import { matchesPathPatterns } from "./glob.mjs";
+import { classifyDiscoveredRoutes, matchFileToConfiguredGroup } from "./grouping.mjs";
 import {
   isFoundationSpec,
   resolveFoundationDefs,
@@ -264,16 +265,17 @@ export function scanCodebase(workspaceDir, projectConfig) {
   const authHints = detectAuthHints(workspaceDir);
   const docs = scanExistingDocs(workspaceDir);
 
-  // Pass 1: Foundation scanner
+  // Pass 1: Foundation file detection (IDs finalized after checking whether grouping is active)
   const foundationDefs = resolveFoundationDefs(projectConfig);
-  const { foundations: foundationSpecs, claimedFiles } = scanFoundationFiles(workspaceDir, projectConfig, foundationDefs);
+  const initialFoundations = scanFoundationFiles(workspaceDir, projectConfig, foundationDefs);
+  const claimedFiles = new Set(initialFoundations.claimedFiles);
   const backendDef = foundationDefs.find((d) => d.slug === "backend");
-  const backendSpec = foundationSpecs.find((f) => f.slug === "backend");
   const healthRe = backendDef?.healthRoutePattern || null;
-  if (backendSpec && healthRe) {
+  const claimedHealthRoutes = [];
+  if (initialFoundations.foundations.some((f) => f.slug === "backend") && healthRe) {
     for (const r of routes) {
       if (healthRe.test(String(r.route || ""))) {
-        backendSpec.routes.push(r);
+        claimedHealthRoutes.push(r);
         if (r.file) {
           claimedFiles.add(String(r.file).replaceAll("\\", "/"));
         }
@@ -282,86 +284,236 @@ export function scanCodebase(workspaceDir, projectConfig) {
   }
 
   const isClaimed = (file) => claimedFiles.has(String(file || "").replaceAll("\\", "/"));
+  const nonFoundationRoutes = routes.filter((r) => !isClaimed(r.file));
+  const groupPlan = classifyDiscoveredRoutes(nonFoundationRoutes, projectConfig);
+
+  const { foundations: foundationSpecs } = scanFoundationFiles(workspaceDir, projectConfig, foundationDefs, {
+    grouped: groupPlan.active,
+  });
+  const backendSpec = foundationSpecs.find((f) => f.slug === "backend");
+  if (backendSpec && claimedHealthRoutes.length > 0) {
+    backendSpec.routes.push(...claimedHealthRoutes);
+  }
 
   // Pass 2: Vertical domain scanner (excluding files claimed by foundations)
   const prefix = resolveIdPrefix(projectConfig);
   const clusters = new Map();
-
-  const ensureCluster = (slug) => {
-    const key = toSlug(slug);
-    if (!clusters.has(key)) {
-      clusters.set(key, {
-        slug: key,
-        title: toTitle(key),
-        type: "feature",
-        domain: key,
-        routes: [],
-        schemas: [],
-        services: [],
-        repositories: [],
-        integrations: [],
-      });
-    }
-    return clusters.get(key);
-  };
-
-  for (const r of routes) {
-    if (isClaimed(r.file)) continue;
-    ensureCluster(inferDomainSlugFromRoute(r.route)).routes.push(r);
-  }
-  for (const s of schemas) {
-    if (isClaimed(s.file)) continue;
-    const slug = inferDomainSlugFromName(s.name);
-    ensureCluster(findClosestClusterKey(clusters, slug) || slug).schemas.push(s);
-  }
-  for (const svc of services) {
-    if (isClaimed(svc.file)) continue;
-    const slug = inferDomainSlugFromName(svc.name);
-    ensureCluster(findClosestClusterKey(clusters, slug) || slug).services.push(svc);
-  }
-  for (const repo of repositories) {
-    if (isClaimed(repo.file)) continue;
-    const slug = inferDomainSlugFromName(repo.name);
-    ensureCluster(findClosestClusterKey(clusters, slug) || slug).repositories.push(repo);
-  }
-  for (const integ of integrations) {
-    if (isClaimed(integ.file)) continue;
-    const slug = inferDomainSlugFromName(integ.name);
-    ensureCluster(findClosestClusterKey(clusters, slug) || slug).integrations.push(integ);
-  }
-
   const existingSpecs = listAllSpecs(workspaceDir, projectConfig, { includeArchived: true });
-  const idRe = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
   const usedIds = new Set();
-  let maxNum = foundationSpecs.length;
   for (const spec of [...existingSpecs, ...foundationSpecs.map((state) => ({ state }))]) {
     const id = String(spec.state?.specId || "").trim().toUpperCase();
-    if (!id) continue;
-    usedIds.add(id);
-    const match = id.match(idRe);
-    if (match) {
-      maxNum = Math.max(maxNum, Number(match[1]));
-    }
+    if (id) usedIds.add(id);
   }
 
-  const allocateNextId = () => {
-    let candidate;
-    do {
-      maxNum += 1;
-      candidate = `${prefix}-${String(maxNum).padStart(3, "0")}`;
-    } while (usedIds.has(candidate));
-    usedIds.add(candidate);
-    return candidate;
-  };
+  let domainSpecs = [];
+  if (groupPlan.active) {
+    const ensureGroupedCluster = (groupName, domainSlug) => {
+      const dKey = toSlug(domainSlug);
+      const clusterKey = `${groupName}::${dKey}`;
+      if (!clusters.has(clusterKey)) {
+        const meta = groupPlan.groupsMeta.get(groupName) || {
+          group: groupName,
+          groupCode: "",
+          label: toTitle(groupName),
+          scope: "",
+        };
+        clusters.set(clusterKey, {
+          slug: dKey,
+          title: toTitle(dKey),
+          type: "feature",
+          domain: dKey,
+          group: meta.group,
+          groupCode: meta.groupCode,
+          ...(meta.scope ? { scope: meta.scope } : {}),
+          routes: [],
+          schemas: [],
+          services: [],
+          repositories: [],
+          integrations: [],
+        });
+      }
+      return clusters.get(clusterKey);
+    };
 
-  const domainSpecs = Array.from(clusters.values())
-    .sort((a, b) => a.slug.localeCompare(b.slug))
-    .map((cluster) => ({
-      specId: allocateNextId(),
-      ...cluster,
-      hasWebhooks: cluster.routes.some((r) => /webhook|stripe|callback/i.test(r.route)),
-      hasAuth: cluster.routes.some((r) => /auth|signin|signup|login|session|otp/i.test(r.route)),
-    }));
+    const findMatchingGroupedCluster = (file, domainSlug) => {
+      const fileGroup = matchFileToConfiguredGroup(file, projectConfig);
+      if (fileGroup && groupPlan.groupsMeta.has(fileGroup)) {
+        const exactKey = `${fileGroup}::${domainSlug}`;
+        if (clusters.has(exactKey)) return clusters.get(exactKey);
+        for (const [k, c] of clusters.entries()) {
+          if (c.group === fileGroup && (c.domain === `${domainSlug}s` || domainSlug === `${c.domain}s`)) {
+            return clusters.get(k);
+          }
+        }
+        return ensureGroupedCluster(fileGroup, domainSlug);
+      }
+
+      // Check directory segments against detected group names (zero hardcoded framework paths)
+      const dirTokens = String(file || "")
+        .replaceAll("\\", "/")
+        .split("/")
+        .slice(0, -1)
+        .map((p) => toSlug(p.replace(/^\(([^)]+)\)$/, "$1")));
+      for (const tok of dirTokens) {
+        if (groupPlan.groupsMeta.has(tok)) {
+          const exactKey = `${tok}::${domainSlug}`;
+          if (clusters.has(exactKey)) return clusters.get(exactKey);
+        }
+      }
+
+      // Match by domain slug across existing clusters
+      const matches = [];
+      for (const c of clusters.values()) {
+        if (c.domain === domainSlug) {
+          matches.push(c);
+        }
+      }
+      if (matches.length === 0) {
+        for (const c of clusters.values()) {
+          if (
+            c.domain === `${domainSlug}s` ||
+            domainSlug === `${c.domain}s` ||
+            (c.domain.length >= 4 && domainSlug.length >= 4 && (c.domain.includes(domainSlug) || domainSlug.includes(c.domain)))
+          ) {
+            matches.push(c);
+          }
+        }
+      }
+      if (matches.length > 0) {
+        return matches[0];
+      }
+
+      const fallbackGroup = groupPlan.groupsMeta.has(projectConfig?.grouping?.defaultGroup)
+        ? projectConfig.grouping.defaultGroup
+        : groupPlan.detectedGroups[0] || "web";
+      return ensureGroupedCluster(fallbackGroup, domainSlug);
+    };
+
+    for (const r of nonFoundationRoutes) {
+      const assignment = groupPlan.routeAssignments.get(`${r.kind}:${r.route}`);
+      const gName = assignment?.group || groupPlan.detectedGroups[0] || "web";
+      const dSlug = assignment?.domainSlug || inferDomainSlugFromRoute(r.route);
+      ensureGroupedCluster(gName, dSlug).routes.push(r);
+    }
+    for (const s of schemas) {
+      if (isClaimed(s.file)) continue;
+      findMatchingGroupedCluster(s.file, inferDomainSlugFromName(s.name)).schemas.push(s);
+    }
+    for (const svc of services) {
+      if (isClaimed(svc.file)) continue;
+      findMatchingGroupedCluster(svc.file, inferDomainSlugFromName(svc.name)).services.push(svc);
+    }
+    for (const repo of repositories) {
+      if (isClaimed(repo.file)) continue;
+      findMatchingGroupedCluster(repo.file, inferDomainSlugFromName(repo.name)).repositories.push(repo);
+    }
+    for (const integ of integrations) {
+      if (isClaimed(integ.file)) continue;
+      findMatchingGroupedCluster(integ.file, inferDomainSlugFromName(integ.name)).integrations.push(integ);
+    }
+
+    const groupCounters = new Map();
+    const nextGroupId = (groupCode) => {
+      const fullPrefix = `${prefix}-${groupCode}`;
+      if (!groupCounters.has(fullPrefix)) {
+        const re = new RegExp(`^${fullPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
+        let maxN = 0;
+        for (const id of usedIds) {
+          const m = id.match(re);
+          if (m) maxN = Math.max(maxN, Number(m[1]));
+        }
+        groupCounters.set(fullPrefix, maxN);
+      }
+      let nextN = groupCounters.get(fullPrefix);
+      let candidate;
+      do {
+        nextN += 1;
+        candidate = `${fullPrefix}-${String(nextN).padStart(3, "0")}`;
+      } while (usedIds.has(candidate));
+      groupCounters.set(fullPrefix, nextN);
+      usedIds.add(candidate);
+      return candidate;
+    };
+
+    domainSpecs = Array.from(clusters.values())
+      .sort((a, b) => a.group.localeCompare(b.group) || a.slug.localeCompare(b.slug))
+      .map((cluster) => ({
+        specId: nextGroupId(cluster.groupCode),
+        ...cluster,
+        hasWebhooks: cluster.routes.some((r) => /webhook|stripe|callback/i.test(r.route)),
+        hasAuth: cluster.routes.some((r) => /auth|signin|signup|login|session|otp/i.test(r.route)),
+      }));
+  } else {
+    const ensureCluster = (slug) => {
+      const key = toSlug(slug);
+      if (!clusters.has(key)) {
+        clusters.set(key, {
+          slug: key,
+          title: toTitle(key),
+          type: "feature",
+          domain: key,
+          routes: [],
+          schemas: [],
+          services: [],
+          repositories: [],
+          integrations: [],
+        });
+      }
+      return clusters.get(key);
+    };
+
+    for (const r of nonFoundationRoutes) {
+      ensureCluster(inferDomainSlugFromRoute(r.route)).routes.push(r);
+    }
+    for (const s of schemas) {
+      if (isClaimed(s.file)) continue;
+      const slug = inferDomainSlugFromName(s.name);
+      ensureCluster(findClosestClusterKey(clusters, slug) || slug).schemas.push(s);
+    }
+    for (const svc of services) {
+      if (isClaimed(svc.file)) continue;
+      const slug = inferDomainSlugFromName(svc.name);
+      ensureCluster(findClosestClusterKey(clusters, slug) || slug).services.push(svc);
+    }
+    for (const repo of repositories) {
+      if (isClaimed(repo.file)) continue;
+      const slug = inferDomainSlugFromName(repo.name);
+      ensureCluster(findClosestClusterKey(clusters, slug) || slug).repositories.push(repo);
+    }
+    for (const integ of integrations) {
+      if (isClaimed(integ.file)) continue;
+      const slug = inferDomainSlugFromName(integ.name);
+      ensureCluster(findClosestClusterKey(clusters, slug) || slug).integrations.push(integ);
+    }
+
+    const idRe = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
+    let maxNum = foundationSpecs.length;
+    for (const id of usedIds) {
+      const match = id.match(idRe);
+      if (match) {
+        maxNum = Math.max(maxNum, Number(match[1]));
+      }
+    }
+
+    const allocateNextId = () => {
+      let candidate;
+      do {
+        maxNum += 1;
+        candidate = `${prefix}-${String(maxNum).padStart(3, "0")}`;
+      } while (usedIds.has(candidate));
+      usedIds.add(candidate);
+      return candidate;
+    };
+
+    domainSpecs = Array.from(clusters.values())
+      .sort((a, b) => a.slug.localeCompare(b.slug))
+      .map((cluster) => ({
+        specId: allocateNextId(),
+        ...cluster,
+        hasWebhooks: cluster.routes.some((r) => /webhook|stripe|callback/i.test(r.route)),
+        hasAuth: cluster.routes.some((r) => /auth|signin|signup|login|session|otp/i.test(r.route)),
+      }));
+  }
 
   const candidateSpecs = [...foundationSpecs, ...domainSpecs];
 
@@ -369,6 +521,8 @@ export function scanCodebase(workspaceDir, projectConfig) {
     generatedAt: new Date().toISOString(),
     projectName: projectConfig?.projectName || basename(workspaceDir),
     idPrefix: prefix,
+    groupingActive: groupPlan.active,
+    groups: groupPlan.active ? Array.from(groupPlan.groupsMeta.values()) : [],
     languages: Array.isArray(projectConfig?.languages) ? projectConfig.languages : [],
     summary: {
       specs: candidateSpecs.length,
@@ -603,7 +757,10 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
     mkdirSync(specsRoot, { recursive: true });
 
     const createdSpecs = [];
-    const foundationResult = scaffoldFoundationSpecs(workspaceDir, projectConfig, { force });
+    const foundationResult = scaffoldFoundationSpecs(workspaceDir, projectConfig, {
+      force,
+      grouped: Boolean(plan.groupingActive),
+    });
     createdSpecs.push(...foundationResult.createdSpecs);
 
     for (const spec of plan.specs) {
@@ -619,6 +776,9 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
       writeJsonSafe(statePath, {
         specId: spec.specId,
         featureSlug: spec.slug,
+        ...(spec.group ? { group: spec.group } : {}),
+        ...(spec.groupCode ? { groupCode: spec.groupCode } : {}),
+        ...(spec.domain ? { domain: spec.domain } : {}),
         active: false,
         phase: "SPEC",
         approved: false,
@@ -636,11 +796,12 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
         `# Tasks — \`${spec.specId}\`: ${spec.title}\n\n- [ ] **T1 [Review]**: Review discovered routes, schemas, and invariants in \`spec.md\`\n- [ ] **T2 [Scenarios]**: Add negative contract scenarios and resolve open clarifications\n`,
         "utf8",
       );
-      const apiFeature = renderBaselineFeature(spec, defaultScope, "api");
+      const specScope = spec.scope || defaultScope;
+      const apiFeature = renderBaselineFeature(spec, specScope, "api");
       if (apiFeature) {
         writeFileSync(join(specDir, "scenarios", "api.feature"), apiFeature, "utf8");
       }
-      const uiFeature = renderBaselineFeature(spec, defaultScope, "page");
+      const uiFeature = renderBaselineFeature(spec, specScope, "page");
       if (uiFeature) {
         writeFileSync(join(specDir, "scenarios", "ui.feature"), uiFeature, "utf8");
       }
@@ -669,21 +830,33 @@ export function runDiscover(workspaceDir, projectConfig, flags) {
     return;
   }
 
+  const groupHeaderLabel =
+    plan.groupingActive && Array.isArray(plan.groups) && plan.groups.length > 0
+      ? ` | Groups: ${plan.groups.map((g) => `${g.group}(${g.groupCode})`).join(", ")}`
+      : "";
+
   const lines = [
-    `SDD Discovery Scan — ${plan.projectName} (prefix: ${plan.idPrefix})`,
+    `SDD Discovery Scan — ${plan.projectName} (prefix: ${plan.idPrefix}${groupHeaderLabel})`,
     `Found ${plan.summary.specs} candidate spec(s) (${plan.summary.foundations || 0} foundation), ${plan.summary.routes} route(s) (${plan.summary.apiRoutes} API, ${plan.summary.pageRoutes} UI), ${plan.summary.schemas} schema(s), ${plan.summary.services} service(s).`,
     plan.summary.authHints.length > 0 ? `Auth detected: ${plan.summary.authHints.join(", ")}` : "",
     plan.errorCodes.length > 0 ? `Error codes sample: ${plan.errorCodes.slice(0, 6).join(", ")}` : "",
     "",
-    "| Spec ID | Type | Domain | Owned / Files | Routes | Schemas | Services | Repos |",
-    "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+    plan.groupingActive
+      ? "| Spec ID | Group | Type | Domain | Owned / Files | Routes | Schemas | Services | Repos |"
+      : "| Spec ID | Type | Domain | Owned / Files | Routes | Schemas | Services | Repos |",
+    plan.groupingActive
+      ? "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |"
+      : "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
   ].filter((line) => line !== "");
 
   for (const s of plan.specs) {
     const ownedCount = Array.isArray(s.ownedPaths) ? s.ownedPaths.length : 0;
     const typeLabel = s.type === "foundation" ? "foundation" : "feature";
+    const groupCell = s.groupCode || s.group || "—";
     lines.push(
-      `| \`${s.specId}\` | ${typeLabel} | ${s.title} | ${ownedCount} | ${s.routes.length} | ${s.schemas.length} | ${s.services.length} | ${s.repositories.length} |`,
+      plan.groupingActive
+        ? `| \`${s.specId}\` | ${groupCell} | ${typeLabel} | ${s.title} | ${ownedCount} | ${s.routes.length} | ${s.schemas.length} | ${s.services.length} | ${s.repositories.length} |`
+        : `| \`${s.specId}\` | ${typeLabel} | ${s.title} | ${ownedCount} | ${s.routes.length} | ${s.schemas.length} | ${s.services.length} | ${s.repositories.length} |`,
     );
   }
   lines.push(
