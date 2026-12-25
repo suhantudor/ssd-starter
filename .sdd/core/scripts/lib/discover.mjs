@@ -330,11 +330,34 @@ export function scanCodebase(workspaceDir, projectConfig) {
     ensureCluster(findClosestClusterKey(clusters, slug) || slug).integrations.push(integ);
   }
 
-  const domainStartOrder = foundationSpecs.length + 1;
+  const existingSpecs = listAllSpecs(workspaceDir, projectConfig, { includeArchived: true });
+  const idRe = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
+  const usedIds = new Set();
+  let maxNum = foundationSpecs.length;
+  for (const spec of [...existingSpecs, ...foundationSpecs.map((state) => ({ state }))]) {
+    const id = String(spec.state?.specId || "").trim().toUpperCase();
+    if (!id) continue;
+    usedIds.add(id);
+    const match = id.match(idRe);
+    if (match) {
+      maxNum = Math.max(maxNum, Number(match[1]));
+    }
+  }
+
+  const allocateNextId = () => {
+    let candidate;
+    do {
+      maxNum += 1;
+      candidate = `${prefix}-${String(maxNum).padStart(3, "0")}`;
+    } while (usedIds.has(candidate));
+    usedIds.add(candidate);
+    return candidate;
+  };
+
   const domainSpecs = Array.from(clusters.values())
     .sort((a, b) => a.slug.localeCompare(b.slug))
-    .map((cluster, index) => ({
-      specId: `${prefix}-${String(domainStartOrder + index).padStart(3, "0")}`,
+    .map((cluster) => ({
+      specId: allocateNextId(),
       ...cluster,
       hasWebhooks: cluster.routes.some((r) => /webhook|stripe|callback/i.test(r.route)),
       hasAuth: cluster.routes.some((r) => /auth|signin|signup|login|session|otp/i.test(r.route)),

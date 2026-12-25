@@ -58,6 +58,7 @@ export const FOUNDATION_SPECS = [
       ".env.template",
       ".env.local.example",
       ".env.schema",
+      "cloudflare-env.d.ts",
       "src/env.*",
       "src/lib/env.*",
       "src/config/env.*",
@@ -76,6 +77,12 @@ export const FOUNDATION_SPECS = [
       "Dockerfile*",
       "docker-compose*.yml",
       "docker-compose*.yaml",
+      "wrangler.jsonc",
+      "wrangler.toml",
+      "open-next.config.*",
+      "custom-worker.*",
+      "biome.jsonc",
+      "biome.json",
       "infra/**",
       "terraform/**",
       "k8s/**",
@@ -101,6 +108,9 @@ export const FOUNDATION_SPECS = [
       "typeorm.config.*",
       "src/db/index.*",
       "src/db/client.*",
+      "src/db/cliClient.*",
+      "src/db/transaction.*",
+      "src/db/d1Rest.*",
       "src/db/seed.*",
       "db/index.*",
       "db/client.*",
@@ -117,6 +127,10 @@ export const FOUNDATION_SPECS = [
       "src/app.*",
       "src/middleware.*",
       "middleware.*",
+      "src/proxy.*",
+      "proxy.*",
+      "src/auth/**",
+      "src/logger/**",
       "src/lib/auth.*",
       "src/auth.*",
       "app/main.py",
@@ -139,6 +153,11 @@ export const FOUNDATION_SPECS = [
       "app/layout.*",
       "src/app/globals.css",
       "app/globals.css",
+      "src/app/global-error.*",
+      "app/global-error.*",
+      "src/app/loading.*",
+      "app/loading.*",
+      "src/styles/**",
       "src/App.*",
       "src/app/error.*",
       "src/app/not-found.*",
@@ -290,14 +309,48 @@ export function scanFoundationFiles(workspaceDir, projectConfig, defsOverride = 
     }
   }
 
+  // Collision-safe ID allocation for brownfield repos
+  const existingSpecs = listAllSpecs(workspaceDir, projectConfig, { includeArchived: true });
+  const idRe = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i");
+  const usedIds = new Set();
+  let maxNum = 0;
+  for (const spec of existingSpecs) {
+    const id = String(spec.state?.specId || "").trim().toUpperCase();
+    if (!id) continue;
+    usedIds.add(id);
+    const match = id.match(idRe);
+    if (match) {
+      maxNum = Math.max(maxNum, Number(match[1]));
+    }
+  }
+
   const foundations = defs.map((def, idx) => {
     const order = Number.isInteger(def.order) && def.order > 0 ? def.order : idx + 1;
     const detectedFiles = detectedBySlug.get(def.slug) || [];
+    const existingFoundation = existingSpecs.find(
+      (s) => isFoundationSpec(s) && String(s.state?.featureSlug || "").toLowerCase() === def.slug,
+    );
+
+    let specId;
+    if (existingFoundation?.state?.specId) {
+      specId = String(existingFoundation.state.specId).trim().toUpperCase();
+    } else {
+      const preferredId = `${prefix}-${String(order).padStart(3, "0")}`;
+      if (!usedIds.has(preferredId)) {
+        specId = preferredId;
+        maxNum = Math.max(maxNum, order);
+      } else {
+        maxNum += 1;
+        specId = `${prefix}-${String(maxNum).padStart(3, "0")}`;
+      }
+    }
+    usedIds.add(specId);
+
     return {
       order,
       slug: def.slug,
       title: def.title,
-      specId: `${prefix}-${String(order).padStart(3, "0")}`,
+      specId,
       type: "foundation",
       domain: "foundation",
       surfaces: [...def.surfaces],

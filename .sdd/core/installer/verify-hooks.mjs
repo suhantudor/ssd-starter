@@ -765,6 +765,30 @@ function testFoundationSpecs() {
     expectEqual(offCfg.discovery.foundations, false, "--no-foundations sets discovery.foundations=false");
     const offTree = JSON.parse(runCli("sdd.mjs", ["tree", "--json", "--dir", offDir], offDir, join(offDir, ".sdd", "core")));
     expectEqual(offTree.specs.length, 0, "--no-foundations scaffolds 0 specs");
+
+    // 12. Brownfield collision-safe ID allocation (when 001 is occupied)
+    const brnDir = mkdtempSync(join(tmpdir(), "sdd-foundations-brn-"));
+    try {
+      runCli("init.mjs", ["--dir", brnDir, "--prefix", "BRN", "--no-foundations"]);
+      const brnCore = join(brnDir, ".sdd", "core");
+      runCli("sdd.mjs", ["new", "BRN-001", "existing-feature", "--dir", brnDir], brnDir, brnCore);
+      const brnCfgPath = join(brnDir, ".sdd", "project", "config.json");
+      const brnCfg = JSON.parse(readFileSync(brnCfgPath, "utf8"));
+      brnCfg.discovery = { foundations: "auto", customFoundations: [] };
+      writeFileSync(brnCfgPath, JSON.stringify(brnCfg, null, 2));
+      const brnScan = JSON.parse(runCli("sdd.mjs", ["discover", "--scan", "--json", "--dir", brnDir], brnDir, brnCore));
+      const envFound = brnScan.foundations.find((f) => f.slug === "environments");
+      const devopsFound = brnScan.foundations.find((f) => f.slug === "devops");
+      expectEqual(envFound.specId, "BRN-002", "collision-safe allocator skips occupied BRN-001");
+      expectEqual(devopsFound.specId, "BRN-003", "collision-safe allocator assigns BRN-003 to devops");
+      expectEqual(
+        existsSync(join(brnDir, ".sdd", "project", "specs", "BRN-001-existing-feature", "state.json")),
+        true,
+        "existing BRN-001-existing-feature preserved",
+      );
+    } finally {
+      rmSync(brnDir, { recursive: true, force: true });
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(subDir, { recursive: true, force: true });
