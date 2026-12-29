@@ -33,7 +33,7 @@ Updates managed `<!-- sdd-kit:start -->` ... `<!-- sdd-kit:end -->` blocks in `C
 
 - `.sdd/core/mcp_config.json` registers the zero-dependency stdio MCP server at `.sdd/core/mcp/server.mjs` exposing:
   - **16 tools**: `sdd_status`, `sdd_tree`, `sdd_explain`, `sdd_budget` (incl. `record`), `sdd_new`, `sdd_task`, `sdd_lifecycle`, `sdd_discover`, `sdd_coverage`, `sdd_search`, `sdd_doctor`, `sdd_plugins`, `sdd_workflows` (incl. `create`/`status`/`resume`), `sdd_focus`, `sdd_archive`, `sdd_sync`.
-  - **Resources**: `sdd://config`, `sdd://budget`, `sdd://constitution`, `sdd://context-map`, `sdd://dashboard`, `sdd://commands`, and per-spec `spec.md`, `tasks.md`, `state.json`, `changes.md`, `verification.json`, `expense-report.md`, and `scenarios/*.feature`.
+  - **Resources**: `sdd://config`, `sdd://budget`, `sdd://constitution`, `sdd://context-map`, `sdd://dashboard`, `sdd://commands`, and per-spec `spec.md`, `tasks.md`, `state.json`, `spec-changes.md`, `verification.json`, `expense-report.md`, and `scenarios/*.feature`.
   - **Prompts**: `sdd-start-spec`, `sdd-review-spec`, `sdd-discover-repo`.
 
 ## Stateful Portable Workflows (`.sdd/core/workflows/` & `.sdd/project/workflows/`)

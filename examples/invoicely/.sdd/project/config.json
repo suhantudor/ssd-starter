@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 3,
+  "enabled": true,
+  "projectName": "invoicely",
+  "idPrefix": "INV",
+  "profile": "standard",
+  "lifecycleStatus": "in-development",
+  "languages": [
+    "ts"
+  ],
+  "specsDir": ".sdd/project/specs",
+  "budgetFile": ".sdd/project/budget.json",
+  "ledgerFile": ".sdd/project/ledger.csv",
+  "surfaces": {},
+  "grouping": {
+    "mode": "auto",
+    "defaultGroup": "web",
+    "foundationCode": "FND",
+    "minGroupsToActivate": 2
+  },
+  "groups": {
+    "admin": {
+      "code": "ADM",
+      "label": "Admin",
+      "scope": "@admin"
+    },
+    "customer": {
+      "code": "CUS",
+      "label": "Customer",
+      "scope": "@customer"
+    },
+    "web": {
+      "code": "WEB",
+      "label": "Web",
+      "scope": "@web",
+      "fallback": true
+    }
+  },
+  "guard": {
+    "mode": "advisory",
+    "protectedPaths": [
+      "src/",
+      "drizzle/"
+    ],
+    "strictPaths": [
+      "src/lib/auth/",
+      "src/app/api/webhooks/"
+    ],
+    "guardShellCommands": false
+  },
+  "conventions": {
+    "architectureDocs": [
+      "README.md"
+    ],
+    "implementationSkills": [],
+    "errorCodePattern": "^ERR_INV_[A-Z0-9_]+$",
+    "verifyCommands": [
+      "npm run typecheck",
+      "npm test"
+    ]
+  },
+  "bdd": {
+    "adapter": "playwright-bdd",
+    "scopes": [
+      "@web",
+      "@customer",
+      "@admin"
+    ]
+  }
+}

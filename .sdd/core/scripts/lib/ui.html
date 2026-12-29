@@ -242,7 +242,7 @@
   .group-card-count { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
   .group-card-count small { font-size: 11.5px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
   .group-card-meta { font-size: 11.5px; color: var(--muted); }
-  #sec-activity, #sec-budget, #sec-specs, #sec-recent, #sec-groups { scroll-margin-top: 20px; }
+  #sec-activity, #sec-budget, #sec-specs, #sec-recent, #sec-adhoc, #sec-groups { scroll-margin-top: 20px; }
   .activity-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: stretch; }
   .activity-left { min-width: 0; padding-right: 16px; }
   .activity-right { border-left: 1px solid var(--border); padding-left: 20px; min-width: 0; }
@@ -286,6 +286,20 @@
   .edit-item:last-child { border-bottom: none; }
   .edit-meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10.5px; margin-bottom: 1px; }
   .edit-path { font-family: var(--mono); font-size: 11px; color: #44403c; word-break: break-all; line-height: 1.4; }
+  .cost-chip { font-family: var(--mono); font-size: 11px; color: #44403c; white-space: nowrap; }
+  .change-cards { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+  .change-card { border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; background: var(--soft); }
+  .change-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .change-head .mono { font-size: 12px; color: var(--accent); }
+  .change-title { font-weight: 600; font-size: 13px; }
+  .change-meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+  .change-reason { font-size: 12px; color: #57534e; margin-top: 4px; line-height: 1.45; }
+  .change-files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .file-chip { font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--soft-2); color: #44403c; word-break: break-all; }
+  .adhoc-card { padding: 12px 14px; margin-bottom: 10px; }
+  .adhoc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .adhoc-head .mono { font-size: 12px; font-weight: 600; }
+  .adhoc-tasks { font-size: 11.5px; color: var(--muted); margin-top: 5px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .day-hint { color: var(--muted); font-size: 12px; }
   .spend-svg { width: 100%; height: auto; display: block; }
   .spend-svg .axis-label { font-size: 10px; fill: #a8a29e; font-family: inherit; }
@@ -320,6 +334,17 @@
   .detail-title { font-size: 23px; font-weight: 700; letter-spacing: -.025em; margin-top: 4px; }
   .detail-title .mono { color: var(--muted); font-size: 17px; font-weight: 500; }
   .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
+  .phase-row { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px 5px 11px; border: 1px solid var(--border); border-left: 3px solid var(--accent-strong); border-radius: 8px; background: var(--accent-soft); }
+  .phase-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #92400e; }
+  .status-line { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-top: 9px; }
+  .status-line .badges { margin-top: 0; flex: 1 1 auto; }
+  .tip { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: help; }
+  .info-dot { width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--border-strong); background: #fff; color: var(--muted); font-size: 10px; font-weight: 700; font-family: Georgia, serif; font-style: italic; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+  .tip::after { content: attr(data-tip); position: absolute; z-index: 60; top: calc(100% + 7px); right: 0; width: max-content; max-width: 250px; padding: 7px 9px; border-radius: 7px; background: #1c1917; color: #fff; font-size: 11.5px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; text-transform: none; letter-spacing: 0; opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .tip:hover::after, .tip:focus::after { opacity: 1; visibility: visible; }
+  .badge.tip::after { right: auto; left: 50%; transform: translateX(-50%); }
+  .kpi-tip { margin-left: auto; }
+  .group-card-top .tip { margin-left: auto; }
   .cards.detail-cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
   .cards.detail-cards .card { padding: 14px 16px; }
   .cards.detail-cards .kpi-value { font-size: 21px; }
@@ -499,6 +524,13 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function formatTokens(n) {
+    n = Number(n || 0);
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(Math.round(n));
+  }
   function money(n) {
     if (!ov) return '';
     return ov.currencySymbol + Number(n || 0).toFixed(2);
@@ -513,11 +545,17 @@
     var cls = notCap ? '' : p >= 100 ? 'red' : p >= 75 ? 'amber' : '';
     return '<div class="progress"><span class="' + cls + '" style="width:' + p.toFixed(1) + '%"></span></div>';
   }
-  function badge(text, cls) {
+  function badge(text, cls, tip) {
+    if (tip) {
+      return '<span class="badge ' + esc(cls || '') + ' tip" tabindex="0" data-tip="' + esc(tip) + '">' + esc(text) + '</span>';
+    }
     return '<span class="badge ' + esc(cls || '') + '">' + esc(text) + '</span>';
   }
   function phaseBadge(phase) {
-    return badge(phase, 'phase-' + String(phase || '').toLowerCase());
+    var p = String(phase || '').toUpperCase();
+    var tip = 'SDD workflow phase from state.json. The flow is SPEC \u2192 SCENARIOS \u2192 TESTS \u2192 BUILD \u2192 VERIFY \u2192 DONE. Move it with sdd phase.';
+    if (p === 'DONE') tip = 'SDD workflow phase DONE: the spec finished the flow (SPEC \u2192 SCENARIOS \u2192 TESTS \u2192 BUILD \u2192 VERIFY \u2192 DONE). A later sdd change reopens it in SPEC.';
+    return badge(phase, 'phase-' + String(phase || '').toLowerCase(), tip);
   }
   function statusMeta(key) {
     for (var i = 0; i < DEV_STATUSES.length; i += 1) {
@@ -579,7 +617,9 @@
   }
   function kpi(opts) {
     return '<div class="card">' +
-      '<div class="kpi-top"><div class="kpi-icon">' + icon(opts.icon) + '</div><div class="kpi-label">' + esc(opts.label) + '</div></div>' +
+      '<div class="kpi-top"><div class="kpi-icon">' + icon(opts.icon) + '</div><div class="kpi-label">' + esc(opts.label) + '</div>' +
+      (opts.tip ? '<span class="tip kpi-tip" tabindex="0" data-tip="' + esc(opts.tip) + '" aria-label="' + esc(opts.tip) + '"><span class="info-dot">i</span></span>' : '') +
+      '</div>' +
       '<div class="kpi-value">' + opts.value + '</div>' +
       (opts.sub ? '<div class="kpi-sub">' + opts.sub + '</div>' : '') +
       (opts.bar || '') + '</div>';
@@ -674,7 +714,8 @@
         ['sec-activity', 'Changes per day'],
         ['sec-budget', 'Budget spent per day'],
         ['sec-specs', 'Specs'],
-        ['sec-recent', 'Recent changes']
+        ['sec-recent', 'Recent changes'],
+        ['sec-adhoc', 'Ad-hoc changes']
       ];
       tocEl.innerHTML = '<div class="toc-inner"><div class="toc-head">' + icon('list') + ' On this page</div>' + items.map(function (it, i) {
         return '<button type="button" class="toc-link' + (i === 0 ? ' active' : '') + '" data-toc-scroll="' + it[0] + '">' + esc(it[1]) + '</button>';
@@ -801,7 +842,7 @@
       var g = groups[k];
       var active = filters.group === g.key ? ' active' : '';
       return '<button type="button" class="group-card' + active + '" data-group-filter="' + esc(g.key) + '">' +
-        '<div class="group-card-top"><span class="group-card-name">' + esc(g.label) + '</span></div>' +
+        '<div class="group-card-top"><span class="group-card-name">' + esc(g.label) + '</span><span class="tip" tabindex="0" data-tip="Click to filter by this group. Shows spec count, development-status summary, and total spend against total budget."><span class="info-dot">i</span></span></div>' +
         '<div class="group-card-count">' + g.count + ' <small>spec' + (g.count === 1 ? '' : 's') + '</small></div>' +
         '<div class="group-card-meta">' + esc(devSummary(g.list)) + ' · ' + money(g.spent) + ' of ' + money(g.budget) + '</div>' +
         bar(g.spent, g.budget) +
@@ -971,6 +1012,39 @@
     return '<div class="scroll-list"><table class="table"><thead><tr><th>Time (UTC)</th><th>Spec</th><th>Tool</th><th>File</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
+  function adhocChangesHtml() {
+    var list = ov.adhocChanges || [];
+    if (!list.length) return '<div class="panel"><p class="empty" style="margin:0">No ad-hoc file changes recorded yet.</p></div>';
+    return list.map(function (c) {
+      var taskBits = (c.tasks && c.tasks.length)
+        ? c.tasks.map(function (t) { return '<span class="badge muted">' + esc(t) + '</span>'; }).join(' ')
+        : '<span class="faint">No task tag</span>';
+      return '<div class="panel adhoc-card">' +
+        '<div class="adhoc-head"><div><span class="mono">' + esc(c.conversationId ? c.conversationId.slice(0, 8) : 'adhoc') + '</span> ' +
+        '<span class="muted" style="font-size:11.5px">' + esc(fmtTime(c.lastAt || c.firstAt || '')) + '</span></div>' +
+        '<div class="cost-chip">' + formatTokens(c.tokens) + ' tokens · ' + money(c.costUsd) + '</div></div>' +
+        '<div class="adhoc-tasks"><span>Tasks:</span>' + taskBits + '<span>· ' + c.edits + ' file edit(s)</span>' +
+        (c.source === 'estimated' ? '<span>· estimated from ad-hoc total</span>' : '') + '</div>' +
+        '<div class="change-files">' + (c.files || []).map(function (f) { return '<span class="file-chip mono">' + esc(f) + '</span>'; }).join('') + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function changeHistoryHtml(d) {
+    var list = (d.changeHistory || []).slice().reverse();
+    if (!list.length) return '';
+    return '<div class="change-cards">' + list.map(function (c) {
+      var files = c.files || [];
+      return '<div class="change-card">' +
+        '<div class="change-head"><span class="mono">Change #' + esc(c.number == null ? '-' : c.number) + '</span>' +
+        '<span class="change-title">' + esc(c.title || '') + '</span>' + (c.type ? badge(c.type, 'muted') : '') + '</div>' +
+        '<div class="change-meta">' + (c.openedAt ? esc(fmtTime(c.openedAt)) : '') + ' · ' + formatTokens(c.tokens || 0) + ' tokens · ' + money(c.costUsd || 0) + (c.tracked ? '' : ' (not tracked)') + '</div>' +
+        (c.reason ? '<div class="change-reason">' + esc(c.reason) + '</div>' : '') +
+        (files.length ? '<div class="change-files">' + files.map(function (f) { return '<span class="file-chip mono">' + esc(f) + '</span>'; }).join('') + '</div>' : '') +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
   function renderOverview() {
     if (!selectedDay) {
       for (var i = ov.daily.length - 1; i >= 0; i -= 1) {
@@ -986,36 +1060,42 @@
 
     cards += kpi({
       icon: 'wallet', label: 'Total budget spent',
+      tip: 'Total recorded spend across all specs plus ad-hoc sessions, compared with the global budget cap from budget.json.',
       value: money(t.totalSpentUsd) + ' <small>/ ' + money(ov.global.maxTotalUsd) + '</small>',
       sub: 'Global cap · ' + (ov.global.enforce ? 'enforced' : 'advisory') + ' · specs ' + money(t.specsSpentUsd) + ' + ad-hoc ' + money(t.adhocSpentUsd),
       bar: bar(t.totalSpentUsd, ov.global.maxTotalUsd)
     });
     cards += kpi({
       icon: 'coins', label: 'Today · ' + (today.dayKey || ''),
+      tip: 'Spend recorded today across specs and ad-hoc work, compared with the daily period cap.',
       value: money(today.dailyUsd || 0) + (p.dailyUsd ? ' <small>/ ' + money(p.dailyUsd) + '</small>' : ''),
       sub: p.dailyUsd ? 'Daily cap' : 'No daily cap set',
       bar: p.dailyUsd ? bar(today.dailyUsd || 0, p.dailyUsd) : ''
     });
     cards += kpi({
       icon: 'chart', label: 'This week · ' + (today.weekKey || ''),
+      tip: 'Spend recorded in the current ISO week, compared with the weekly period cap.',
       value: money(today.weeklyUsd || 0) + (p.weeklyUsd ? ' <small>/ ' + money(p.weeklyUsd) + '</small>' : ''),
       sub: p.weeklyUsd ? 'Weekly cap' : 'No weekly cap set',
       bar: p.weeklyUsd ? bar(today.weeklyUsd || 0, p.weeklyUsd) : ''
     });
     cards += kpi({
       icon: 'calendar', label: 'This month · ' + (today.monthKey || ''),
+      tip: 'Spend recorded in the current month, compared with the monthly period cap.',
       value: money(today.monthlyUsd || 0) + (p.monthlyUsd ? ' <small>/ ' + money(p.monthlyUsd) + '</small>' : ''),
       sub: p.monthlyUsd ? 'Monthly cap' : 'No monthly cap set',
       bar: p.monthlyUsd ? bar(today.monthlyUsd || 0, p.monthlyUsd) : ''
     });
     cards += kpi({
       icon: 'layers', label: 'Specs',
+      tip: 'Number of specs in the workspace. The bar shows approved specs against total. The sub-line shows development-status counts and drift.',
       value: t.specs + ' <small>total</small>',
       sub: (devSummary(ov.specs) || (t.approved + ' approved')) + (t.drifted ? ' · ' + t.drifted + ' drifted' : ''),
       bar: bar(t.approved, t.specs, true)
     });
     cards += kpi({
       icon: 'alert', label: 'Ad-hoc spend',
+      tip: 'Spend from sessions with no spec focus (free-form work), compared with the ad-hoc warn limit from budget.json.',
       value: money(ov.adhoc.spentUsd) + ' <small>/ ' + money(ov.adhoc.warnAtUsd) + '</small>',
       sub: 'Warn notice' + (ov.adhoc.enforce ? ' · enforced' : ''),
       bar: bar(ov.adhoc.spentUsd, ov.adhoc.warnAtUsd)
@@ -1040,6 +1120,9 @@
     html += specsTableHtml(list);
     html += '<div class="section-head" id="sec-recent"><h3>Recent changes</h3><span class="section-sub">Last ' + ov.recentChanges.length + ' audited edits</span></div>';
     html += recentChangesHtml();
+    var adhocList = ov.adhocChanges || [];
+    html += '<div class="section-head" id="sec-adhoc"><h3>Ad-hoc changes</h3><span class="section-sub">' + adhocList.length + ' change(s) · file changes, tasks, tokens and spend</span></div>';
+    html += adhocChangesHtml();
     main.innerHTML = html;
     renderToc('overview');
   }
@@ -1110,7 +1193,7 @@
         '<span class="checkbox' + (item.done ? ' done' : '') + '">' + (item.done ? '&#10003;' : '') + '</span>' +
         '<span class="task-id">' + esc(item.id) + '</span>' +
         '<span class="task-title">' + esc(item.title) + '</span>' +
-        '<span class="task-meta">' + (item.typeLabel ? badge(item.typeLabel, 'muted') : '') + (item.tag ? badge(item.tag, 'muted') : '') + '</span>' +
+        '<span class="task-meta"><span class="cost-chip">' + formatTokens(item.tokens || 0) + ' tokens · ' + money(item.costUsd || 0) + '</span>' + (item.typeLabel ? badge(item.typeLabel, 'muted') : '') + (item.tag ? badge(item.tag, 'muted') : '') + '</span>' +
         '</li>';
     }).join('') + '</ul>';
   }
@@ -1131,7 +1214,7 @@
     ['spec', 'Specification'],
     ['tasks', 'Tasks'],
     ['scenarios', 'Scenarios'],
-    ['changes', 'Changes'],
+    ['changes', 'Spec changes'],
     ['spend', 'Spend'],
     ['verification', 'Verification']
   ];
@@ -1145,21 +1228,24 @@
     var html = topActionsHtml() + '<div class="detail-head">' +
       '<div class="crumbs"><a href="#">&larr; Overview</a></div>' +
       '<div class="detail-title"><span class="mono">' + esc(s.specId) + '</span> ' + esc(s.title) + '</div>' +
-      '<div class="badges"><span class="dev-status-label">Development status</span>' + statusSelectHtml(s.devStatus, 'data-status-spec="' + esc(s.specId) + '"') + phaseBadge(s.phase) +
+      '<div class="status-line"><div class="badges"><span class="dev-status-label">Development status</span>' + statusSelectHtml(s.devStatus, 'data-status-spec="' + esc(s.specId) + '"') +
       (s.group ? badge(groupLabelOf(s.group, s.groupCode), 'muted') : '') +
       (s.active ? badge('active', 'blue') : '') +
-      (s.approved ? badge('approved', 'green') : badge('not approved', 'amber')) +
       (s.drifted ? badge('drifted', 'red') : '') +
       (s.archived ? badge('archived', 'muted') : '') +
       (s.type ? badge(s.type, 'muted') : '') +
-      '</div></div>';
+      (s.approved
+        ? badge('approved', 'green', 'Spec content matches its approved hash. Editing spec.md or scenarios clears approval until sdd approve runs again.')
+        : badge('not approved', 'amber', 'Spec is not approved yet. Run sdd approve after spec.md and scenarios are final.')) +
+      '</div>' +
+      '<div class="phase-row"><span class="phase-label">SDD phase</span>' + phaseBadge(s.phase) + '</div></div></div>';
 
     html += '<div class="cards detail-cards">' +
-      kpi({ icon: 'wallet', label: 'Spend / budget', value: money(s.spentUsd) + ' <small>/ ' + money(s.budgetUsd) + '</small>', sub: s.hardCapBypass ? 'Hard cap bypass on' : '', bar: bar(s.spentUsd, s.budgetUsd) }) +
-      kpi({ icon: 'layers', label: 'Tasks', value: s.tasksCompleted + '/' + s.tasksTotal, sub: (s.tasksTotal - s.tasksCompleted) + ' pending', bar: bar(s.tasksCompleted, s.tasksTotal, true) }) +
-      kpi({ icon: 'chart', label: 'Scenarios', value: String(s.scenarios), sub: s.featureFiles.length + ' feature file(s)' }) +
-      kpi({ icon: 'alert', label: 'Verification', value: '<span style="font-size:17px">' + esc(s.verdict) + '</span>', sub: (s.approved ? 'Approved' : 'Not approved') + (s.drifted ? ' · drifted' : '') }) +
-      kpi({ icon: 'calendar', label: 'Spec changes', value: String(detail.changeHistory.length), sub: detail.editCount + ' audited edit(s)' }) +
+      kpi({ icon: 'wallet', label: 'Spend / budget', tip: 'Total recorded expense for this spec, compared with its budget cap from budget.json.', value: money(s.spentUsd) + ' <small>/ ' + money(s.budgetUsd) + '</small>', sub: s.hardCapBypass ? 'Hard cap bypass on' : '', bar: bar(s.spentUsd, s.budgetUsd) }) +
+      kpi({ icon: 'layers', label: 'Tasks', tip: 'Completed tasks out of total tasks from tasks.md. Tokens and cost for each task appear in the Tasks tab.', value: s.tasksCompleted + '/' + s.tasksTotal, sub: (s.tasksTotal - s.tasksCompleted) + ' pending', bar: bar(s.tasksCompleted, s.tasksTotal, true) }) +
+      kpi({ icon: 'chart', label: 'Scenarios', tip: 'Number of BDD scenarios found in scenarios/*.feature, and the number of feature files.', value: String(s.scenarios), sub: s.featureFiles.length + ' feature file(s)' }) +
+      kpi({ icon: 'alert', label: 'Verification', tip: 'Latest verification verdict from verification.json. Shows whether the spec is approved and whether it drifted from its approved hash.', value: '<span style="font-size:17px">' + esc(s.verdict) + '</span>', sub: (s.approved ? 'Approved' : 'Not approved') + (s.drifted ? ' · drifted' : '') }) +
+      kpi({ icon: 'calendar', label: 'Spec changes', tip: 'Number of post-DONE spec changes recorded in state.json changeHistory, plus the number of audited file edits.', value: String(detail.changeHistory.length), sub: detail.editCount + ' audited edit(s)' }) +
       '</div>';
 
     html += '<div class="tabs">' + SPEC_TABS.map(function (t) {
@@ -1171,7 +1257,13 @@
     else if (activeTab === 'tasks') body = tasksTabHtml(detail);
     else if (activeTab === 'scenarios') body = scenariosTabHtml(detail);
     else if (activeTab === 'changes') {
-      body = '<div class="md">' + (detail.changesHtml || '<p class="empty">No changes.md yet.</p>') + '</div>';
+      var changeCards = changeHistoryHtml(detail);
+      body = changeCards;
+      if (detail.changesHtml) {
+        body += '<h4>Change log</h4><div class="md">' + detail.changesHtml + '</div>';
+      } else if (!changeCards) {
+        body += '<p class="empty">No spec-changes.md yet.</p>';
+      }
       if (detail.recentEdits.length) {
         body += '<h4>Recent file edits for this spec</h4>' + genericTable([
           { label: 'Time (UTC)', key: 'timestamp', mono: true },

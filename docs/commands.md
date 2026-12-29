@@ -110,7 +110,7 @@ node .sdd/core/scripts/sdd.mjs task done T1
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."] [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs]` | Reopen a `DONE` spec into `SPEC`, append a numbered, classified entry to `changes.md`, preserve `previousApprovedHash`, and auto-bind the current session. |
+| `change` | `sdd change <ID-or-dir> --title "<summary>" [--reason "..."] [--type task\|bugfix\|feature\|hotfix\|refactor\|spike\|chore\|docs]` | Reopen a `DONE` spec into `SPEC`, append a numbered, classified entry to `spec-changes.md`, preserve `previousApprovedHash`, and auto-bind the current session. |
 | `approve` | `sdd approve [--spec <ID-or-dir>]` | Enforce Clarify Gate (zero `[NEEDS CLARIFICATION]` markers), set `approved: true`, and compute SHA-256 `approvedHash`. |
 | `phase` | `sdd phase <SPEC\|SCENARIOS\|TESTS\|BUILD\|VERIFY\|DONE> [--spec <ID-or-dir>] [--run-checks] [--skip-verification]` | Transition lifecycle phase and write `verification.json` on `DONE`. |
 | `status` | `sdd status [--spec <ID-or-dir>]` | Show active/specified spec status, phase, routing tier, drift, tasks, scenarios, and spend. |

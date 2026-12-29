@@ -711,7 +711,7 @@ function cmdSearch(workspaceDir, config, args, flags) {
       continue;
     }
 
-    const filesToCheck = ["spec.md", "tasks.md", "changes.md"]
+    const filesToCheck = ["spec.md", "tasks.md", "spec-changes.md"]
       .map((f) => ({ label: f, path: join(spec.specDir, f) }))
       .filter((item) => existsSync(item.path));
     const scenariosDir = join(spec.specDir, "scenarios");
@@ -970,11 +970,15 @@ function cmdChange(workspaceDir, config, args, flags) {
   const dateStr = now.slice(0, 10);
   const previousApprovedHash = state.approvedHash || null;
   const existingHistory = Array.isArray(state.changeHistory) ? state.changeHistory : [];
-  const changesPath = join(specDir, "changes.md");
+  const changesPath = join(specDir, "spec-changes.md");
+  const legacyChangesPath = join(specDir, "changes.md");
+  if (!existsSync(changesPath) && existsSync(legacyChangesPath)) {
+    renameSync(legacyChangesPath, changesPath);
+  }
 
   let headerText = "";
   if (!existsSync(changesPath)) {
-    const templatePath = join(PLUGIN_ROOT, "templates", "changes.md");
+    const templatePath = join(PLUGIN_ROOT, "templates", "spec-changes.md");
     if (existsSync(templatePath)) {
       headerText = readFileSync(templatePath, "utf8")
         .replaceAll("<ID>", state.specId || basename(specDir))

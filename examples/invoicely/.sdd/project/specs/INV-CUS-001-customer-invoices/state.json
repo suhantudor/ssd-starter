@@ -1,0 +1,31 @@
+{
+  "specId": "INV-CUS-001",
+  "featureSlug": "customer-invoices",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-20T10:00:00.000Z",
+  "approvedHash": "4f56ee4e8453473387927218089551bc5077ff3b86bde709a48ce797fbb99ce2",
+  "activeTask": null,
+  "budgetUsd": 25,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "type": "feature",
+  "group": "customer",
+  "groupCode": "CUS",
+  "ownedPaths": [
+    "src/app/api/customer/invoices/route.ts",
+    "src/app/(customer)/invoices/page.tsx"
+  ],
+  "changeHistory": [
+    {
+      "number": 1,
+      "title": "Add invoice PDF download",
+      "reason": "Customers need a PDF copy of each invoice.",
+      "openedAt": "2026-12-19T09:00:00.000Z",
+      "previousApprovedHash": null,
+      "type": "feature"
+    }
+  ]
+}

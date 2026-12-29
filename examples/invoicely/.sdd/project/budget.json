@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "currency": "USD",
+  "global": {
+    "maxTotalUsd": 120,
+    "softWarnPct": 75,
+    "hardStopPct": 100
+  },
+  "adhoc": {
+    "warnAtUsd": 15
+  },
+  "periods": {
+    "dailyUsd": 20,
+    "weeklyUsd": 60,
+    "monthlyUsd": 120
+  },
+  "specs": {
+    "INV-FND-001": {
+      "budgetUsd": 8
+    },
+    "INV-FND-002": {
+      "budgetUsd": 10
+    },
+    "INV-ADM-001": {
+      "budgetUsd": 18
+    },
+    "INV-CUS-001": {
+      "budgetUsd": 25
+    },
+    "INV-WEB-001": {
+      "budgetUsd": 12
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.2.0",
+  "specId": "INV-FND-001",
+  "featureSlug": "environments",
+  "phase": "DONE",
+  "verifiedAt": "2026-12-20T10:00:00.000Z",
+  "spec": {
+    "approved": true,
+    "drifted": false
+  },
+  "scenarios": {
+    "defined": 2,
+    "hasResults": true,
+    "executed": 2,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "verification": {
+    "verdict": "verified",
+    "verifiedAt": "2026-12-20T10:00:00.000Z"
+  }
+}

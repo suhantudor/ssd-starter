@@ -1,0 +1,21 @@
+{
+  "specId": "INV-ADM-001",
+  "featureSlug": "admin-users",
+  "active": true,
+  "phase": "BUILD",
+  "approved": true,
+  "approvedAt": "2026-12-20T10:00:00.000Z",
+  "approvedHash": "02a45c70afc373fe95e7e47244267c181b58e7706dae118338d6b7bc7061c04d",
+  "activeTask": "T2",
+  "budgetUsd": 18,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "type": "feature",
+  "group": "admin",
+  "groupCode": "ADM",
+  "ownedPaths": [
+    "src/app/api/admin/users/route.ts",
+    "src/app/(admin)/users/page.tsx"
+  ]
+}

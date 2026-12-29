@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.2.0",
+  "specId": "INV-CUS-001",
+  "featureSlug": "customer-invoices",
+  "phase": "DONE",
+  "verifiedAt": "2026-12-20T10:00:00.000Z",
+  "spec": {
+    "approved": true,
+    "drifted": false
+  },
+  "scenarios": {
+    "defined": 3,
+    "hasResults": true,
+    "executed": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0
+  },
+  "verification": {
+    "verdict": "verified",
+    "verifiedAt": "2026-12-20T10:00:00.000Z"
+  }
+}

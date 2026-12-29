@@ -555,7 +555,7 @@ function listResources(workspaceDir) {
         { name: "spec.md", mimeType: "text/markdown" },
         { name: "tasks.md", mimeType: "text/markdown" },
         { name: "state.json", mimeType: "application/json" },
-        { name: "changes.md", mimeType: "text/markdown" },
+        { name: "spec-changes.md", mimeType: "text/markdown" },
         { name: "verification.json", mimeType: "application/json" },
         { name: "expense-report.md", mimeType: "text/markdown" },
       ]) {

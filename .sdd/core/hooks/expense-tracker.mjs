@@ -114,6 +114,8 @@ function createEmptyReport({
     },
     byPhase: [],
     byTask: [],
+    byChange: [],
+    byConversation: [],
     byModel: [],
     subagents: [],
     scenarioMetrics: {
@@ -189,6 +191,7 @@ function accumulateStepsIntoReport(
   entries,
   phase,
   taskId,
+  changeId,
   pricing,
   conversationId,
   cursorState,
@@ -196,6 +199,12 @@ function accumulateStepsIntoReport(
 ) {
   const phaseMap = new Map((report.byPhase || []).map((row) => [row.phase, { ...row }]));
   const taskMap = new Map((report.byTask || []).map((row) => [row.taskId, { ...row }]));
+  const changeMap = new Map(
+    (report.byChange || []).map((row) => [String(row.changeId || row.changeNumber || "").toUpperCase(), { ...row }]),
+  );
+  const conversationMap = new Map(
+    (report.byConversation || []).map((row) => [String(row.conversationId || ""), { ...row }]),
+  );
   const modelMap = new Map((report.byModel || []).map((row) => [row.model, { ...row }]));
   const subagentMap = new Map((report.subagents || []).map((row) => [row.conversationId, { ...row }]));
   const convSet = new Set(report.conversationIds || []);
@@ -244,6 +253,36 @@ function accumulateStepsIntoReport(
       costUsd: 0,
     };
 
+    const normalizedChangeId = changeId ? String(changeId).toUpperCase() : "";
+    const changeRow = normalizedChangeId
+      ? changeMap.get(normalizedChangeId) || {
+          changeId: normalizedChangeId,
+          changeNumber: Number(normalizedChangeId.replace(/^CHANGE[-_#]?/, "")) || null,
+          invocations: 0,
+          toolCalls: 0,
+          failedToolCalls: 0,
+          inputTokens: 0,
+          cacheReadTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+        }
+      : null;
+
+    const conversationKey = String(conversationId || "");
+    const conversationRow = conversationKey
+      ? conversationMap.get(conversationKey) || {
+          conversationId: conversationKey,
+          scopeType: report.scopeType || "spec",
+          invocations: 0,
+          toolCalls: 0,
+          failedToolCalls: 0,
+          inputTokens: 0,
+          cacheReadTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+        }
+      : null;
+
     let subRow = null;
     if (isSubagent && conversationId) {
       subRow = subagentMap.get(conversationId) || {
@@ -262,6 +301,12 @@ function accumulateStepsIntoReport(
       report.totals.failedToolCalls += 1;
       phaseRow.failedToolCalls += 1;
       taskRow.failedToolCalls += 1;
+      if (changeRow) {
+        changeRow.failedToolCalls += 1;
+      }
+      if (conversationRow) {
+        conversationRow.failedToolCalls += 1;
+      }
       if (subRow) {
         subRow.failedToolCalls += 1;
       }
@@ -320,6 +365,24 @@ function accumulateStepsIntoReport(
       taskRow.outputTokens += outputTokens;
       taskRow.costUsd = roundUsd(taskRow.costUsd + stepCost);
 
+      if (changeRow) {
+        changeRow.invocations += 1;
+        changeRow.toolCalls += toolCalls;
+        changeRow.inputTokens += inputTokens;
+        changeRow.cacheReadTokens += cacheReadTokens;
+        changeRow.outputTokens += outputTokens;
+        changeRow.costUsd = roundUsd(changeRow.costUsd + stepCost);
+      }
+
+      if (conversationRow) {
+        conversationRow.invocations += 1;
+        conversationRow.toolCalls += toolCalls;
+        conversationRow.inputTokens += inputTokens;
+        conversationRow.cacheReadTokens += cacheReadTokens;
+        conversationRow.outputTokens += outputTokens;
+        conversationRow.costUsd = roundUsd(conversationRow.costUsd + stepCost);
+      }
+
       const modelRow = modelMap.get(norm.model) || {
         model: norm.model,
         pricingSource,
@@ -351,11 +414,19 @@ function accumulateStepsIntoReport(
     }
     phaseMap.set(phase, phaseRow);
     taskMap.set(effectiveTaskId, taskRow);
+    if (changeRow && normalizedChangeId) {
+      changeMap.set(normalizedChangeId, changeRow);
+    }
+    if (conversationRow && conversationKey) {
+      conversationMap.set(conversationKey, conversationRow);
+    }
   }
 
   report.conversationIds = Array.from(convSet);
   report.byPhase = Array.from(phaseMap.values());
   report.byTask = Array.from(taskMap.values());
+  report.byChange = Array.from(changeMap.values());
+  report.byConversation = Array.from(conversationMap.values());
   report.byModel = Array.from(modelMap.values());
   report.subagents = Array.from(subagentMap.values());
   report.generatedAt = new Date().toISOString();
@@ -378,6 +449,7 @@ function processTranscriptRecursive({
   report,
   phase,
   taskId,
+  changeId,
   pricing,
   cursors,
   isSubagent,
@@ -409,6 +481,7 @@ function processTranscriptRecursive({
       newEntries,
       phase,
       taskId,
+      changeId,
       pricing,
       conversationId,
       convCursor,
@@ -443,6 +516,7 @@ function processTranscriptRecursive({
       report,
       phase,
       taskId,
+      changeId,
       pricing,
       cursors,
       isSubagent: true,
@@ -454,6 +528,18 @@ function processTranscriptRecursive({
   }
 
   return changed;
+}
+
+function resolveActiveChangeId(state) {
+  if (!state || state.approved === true) {
+    return null;
+  }
+  const history = Array.isArray(state.changeHistory) ? state.changeHistory : [];
+  const last = history[history.length - 1];
+  if (last && (last.number != null || last.changeNumber != null)) {
+    return `CHANGE-${last.number ?? last.changeNumber}`;
+  }
+  return null;
 }
 
 function finalizeDerivedMetrics(report, specDir, workspaceDir, projectConfig, pricing) {
@@ -550,6 +636,7 @@ function runCli(cliArgs) {
     report,
     phase: state.phase || "SPEC",
     taskId: cliArgs.task || state.activeTask || "UNASSIGNED",
+    changeId: resolveActiveChangeId(state),
     pricing,
     cursors,
     isSubagent: false,
@@ -625,6 +712,7 @@ function runHook() {
       report,
       phase: state.phase || "SPEC",
       taskId: focus.taskId || state.activeTask || "UNASSIGNED",
+      changeId: resolveActiveChangeId(state),
       pricing,
       cursors,
       isSubagent: false,
@@ -670,6 +758,7 @@ function runHook() {
         report: adhocReport,
         phase: "ADHOC",
         taskId: "FREE_FORM",
+        changeId: null,
         pricing,
         cursors,
         isSubagent: false,

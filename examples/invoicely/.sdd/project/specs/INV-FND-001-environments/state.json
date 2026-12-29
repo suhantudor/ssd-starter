@@ -1,0 +1,21 @@
+{
+  "specId": "INV-FND-001",
+  "featureSlug": "environments",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-20T10:00:00.000Z",
+  "approvedHash": "e54784e3372e9522d9a4b3a4e30d67c915e5ec341060e5f885ff05a76fc5ab9b",
+  "activeTask": null,
+  "budgetUsd": 8,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "type": "feature",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    "src/env.ts",
+    ".env.example"
+  ]
+}

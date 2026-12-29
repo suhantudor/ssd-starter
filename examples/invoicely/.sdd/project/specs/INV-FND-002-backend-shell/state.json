@@ -1,0 +1,21 @@
+{
+  "specId": "INV-FND-002",
+  "featureSlug": "backend-shell",
+  "active": false,
+  "phase": "DONE",
+  "approved": true,
+  "approvedAt": "2026-12-20T10:00:00.000Z",
+  "approvedHash": "06a0a2d37cc0d9c9da4b2787d846badb0b49cead0414951240b79d3e9acd59c8",
+  "activeTask": null,
+  "budgetUsd": 10,
+  "softWarnPct": 75,
+  "hardStopPct": 100,
+  "budgetHardCapBypass": false,
+  "type": "feature",
+  "group": "foundation",
+  "groupCode": "FND",
+  "ownedPaths": [
+    "src/lib/auth/",
+    "src/app/api/health/route.ts"
+  ]
+}

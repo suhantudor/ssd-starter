@@ -115,7 +115,7 @@ export const COMMAND_GROUPS = [
         name: "change",
         runner: "sdd change",
         usage: 'sdd change <ID-or-dir> --title "<summary>" [--reason "..."] [--type task|bugfix|feature|hotfix|refactor|spike|chore|docs]',
-        summary: "Reopen a DONE spec into SPEC, append a numbered entry with a type to changes.md, and preserve previousApprovedHash.",
+        summary: "Reopen a DONE spec into SPEC, append a numbered entry with a type to spec-changes.md, and preserve previousApprovedHash.",
         examples: [
           'node .sdd/core/scripts/sdd.mjs change APP-001 --title "Add refund flow"',
           'node .sdd/core/scripts/sdd.mjs change APP-001 --type bugfix --title "Fix currency rounding"',

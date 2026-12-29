@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "2.0.0",
+  "scopeType": "spec",
+  "specId": "INV-ADM-001",
+  "featureSlug": "admin-users",
+  "status": "DONE",
+  "conversationIds": [
+    "conv-inv-adm-001"
+  ],
+  "generatedAt": "2026-12-20T10:00:00.000Z",
+  "currency": "USD",
+  "budget": {
+    "limitUsd": 10,
+    "softWarnPct": 75,
+    "hardStopPct": 100,
+    "spentUsd": 6.3,
+    "utilizationPct": 50,
+    "status": "within_budget"
+  },
+  "totals": {
+    "modelInvocations": 16,
+    "toolCalls": 44,
+    "failedToolCalls": 1,
+    "wallClockSeconds": 900,
+    "inputTokens": 240000,
+    "cacheReadTokens": 840000,
+    "outputTokens": 48000,
+    "cacheHitRatePct": 78,
+    "reworkInvocations": 1,
+    "reworkCostUsd": 0.05,
+    "subagentCostUsd": 0,
+    "costUsd": 6.3
+  },
+  "byPhase": [
+    {
+      "phase": "BUILD",
+      "invocations": 16,
+      "toolCalls": 44,
+      "failedToolCalls": 1,
+      "inputTokens": 240000,
+      "cacheReadTokens": 840000,
+      "outputTokens": 48000,
+      "costUsd": 6.3
+    }
+  ],
+  "byTask": [
+    {
+      "taskId": "T1",
+      "invocations": 8,
+      "toolCalls": 22,
+      "failedToolCalls": 1,
+      "inputTokens": 120000,
+      "cacheReadTokens": 420000,
+      "outputTokens": 24000,
+      "costUsd": 6.3
+    },
+    {
+      "taskId": "T2",
+      "invocations": 8,
+      "toolCalls": 22,
+      "failedToolCalls": 1,
+      "inputTokens": 120000,
+      "cacheReadTokens": 420000,
+      "outputTokens": 24000,
+      "costUsd": 6.3
+    },
+    {
+      "taskId": "T3",
+      "invocations": 8,
+      "toolCalls": 22,
+      "failedToolCalls": 1,
+      "inputTokens": 120000,
+      "cacheReadTokens": 420000,
+      "outputTokens": 24000,
+      "costUsd": 6.3
+    }
+  ],
+  "byChange": [],
+  "byConversation": [
+    {
+      "conversationId": "conv-inv-adm-001",
+      "scopeType": "spec",
+      "invocations": 16,
+      "toolCalls": 44,
+      "failedToolCalls": 1,
+      "inputTokens": 240000,
+      "cacheReadTokens": 840000,
+      "outputTokens": 48000,
+      "costUsd": 6.3
+    }
+  ],
+  "byModel": [
+    {
+      "model": "gemini-4-neon-high",
+      "pricingSource": "pricing.json",
+      "invocations": 16,
+      "inputTokens": 240000,
+      "cacheReadTokens": 840000,
+      "outputTokens": 48000,
+      "costUsd": 6.3
+    }
+  ],
+  "subagents": [],
+  "scenarioMetrics": {
+    "totalScenarios": 3,
+    "executedScenarios": 3,
+    "passedScenarios": 3,
+    "failedScenarios": 0
+  },
+  "efficiencyHints": []
+}

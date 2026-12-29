@@ -126,6 +126,10 @@ Optional fields used and written by the `sdd ui` dashboard. They are safe to edi
 
 Spec-level development status is stored in each spec's `state.json` as `devStatus` (`not-started`, `in-progress`, `in-review`, `blocked`, `done`). The `sdd ui` spec page writes this field when you change the status.
 
+### Microservices (one workspace per service)
+
+For a microservice system, use one `.sdd/` workspace per service. Run `sdd init` in each service repository. Each service keeps its own specs, budget, hooks, and dashboard. Calls to other services are written in the owning or calling service's spec. No shared service map file is required.
+
 ### Monorepo `workspaces`
 
 Define per-package overrides under `workspaces`:

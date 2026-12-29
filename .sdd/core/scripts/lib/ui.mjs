@@ -326,6 +326,23 @@ function readSpecTitle(specDir, fallback) {
   return title || fallback;
 }
 
+function totalTokensOf(row) {
+  if (!row || typeof row !== "object") {
+    return 0;
+  }
+  return ["inputTokens", "cacheReadTokens", "outputTokens", "cacheWriteTokens", "reasoningTokens"].reduce(
+    (sum, key) => sum + (Number(row[key]) || 0),
+    0,
+  );
+}
+
+function changeKeyOf(value) {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/^CHANGE[-_#]?/, "");
+}
+
 function buildSpecSummary(workspaceDir, projectConfig, item, allowedScopes) {
   const { specDir, state } = item;
   const report = readJsonSafe(join(specDir, "expense-report.json"), null);
@@ -477,7 +494,86 @@ export function buildOverview(workspaceDir, projectConfig) {
       targetPath: entry.targetPath || "",
       specId: entry.specId || "",
       focusMode: entry.focusMode || "",
+      conversationId: entry.conversationId || "",
+      taskId: entry.taskId || "",
     }));
+
+  const adhocBuckets = new Map();
+  for (const entry of auditEntries) {
+    if (entry.specId) {
+      continue;
+    }
+    const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
+    const day = timestamp.slice(0, 10);
+    const conversationId = String(entry.conversationId || "");
+    const key = conversationId || `day:${day || "unknown"}`;
+    const bucket = adhocBuckets.get(key) || {
+      id: key,
+      conversationId,
+      date: day,
+      firstAt: timestamp,
+      lastAt: timestamp,
+      edits: 0,
+      files: new Set(),
+      tasks: new Set(),
+      tools: new Set(),
+    };
+    bucket.edits += 1;
+    if (timestamp && (!bucket.firstAt || timestamp < bucket.firstAt)) {
+      bucket.firstAt = timestamp;
+    }
+    if (timestamp && timestamp > bucket.lastAt) {
+      bucket.lastAt = timestamp;
+      bucket.date = day;
+    }
+    if (entry.targetPath) {
+      bucket.files.add(String(entry.targetPath));
+    }
+    if (entry.taskId) {
+      bucket.tasks.add(String(entry.taskId));
+    }
+    if (entry.tool) {
+      bucket.tools.add(String(entry.tool));
+    }
+    adhocBuckets.set(key, bucket);
+  }
+  const adhocConversationRows = new Map(
+    (Array.isArray(adhocReport?.byConversation) ? adhocReport.byConversation : [])
+      .filter((row) => row && row.conversationId)
+      .map((row) => [String(row.conversationId), row]),
+  );
+  const adhocBucketList = [...adhocBuckets.values()].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+  const adhocEditsTotal = adhocBucketList.reduce((sum, bucket) => sum + bucket.edits, 0) || 1;
+  const adhocChanges = adhocBucketList.slice(0, 60).map((bucket) => {
+    const row = bucket.conversationId ? adhocConversationRows.get(bucket.conversationId) : null;
+    let tokens = 0;
+    let costUsd = 0;
+    let source = "untracked";
+    if (row) {
+      tokens = totalTokensOf(row);
+      costUsd = Number(row.costUsd || 0);
+      source = "conversation";
+    } else if (adhocReport?.totals) {
+      const share = bucket.edits / adhocEditsTotal;
+      tokens = Math.round(totalTokensOf(adhocReport.totals) * share);
+      costUsd = Number(((Number(adhocReport.totals.costUsd) || 0) * share).toFixed(6));
+      source = "estimated";
+    }
+    return {
+      id: bucket.id,
+      conversationId: bucket.conversationId,
+      date: bucket.date,
+      firstAt: bucket.firstAt,
+      lastAt: bucket.lastAt,
+      edits: bucket.edits,
+      files: [...bucket.files],
+      tasks: [...bucket.tasks],
+      tools: [...bucket.tools],
+      tokens,
+      costUsd,
+      source,
+    };
+  });
 
   return {
     generatedAt: new Date().toISOString(),
@@ -518,6 +614,7 @@ export function buildOverview(workspaceDir, projectConfig) {
     monthlySpend,
     specs,
     recentChanges,
+    adhocChanges,
   };
 }
 
@@ -545,8 +642,10 @@ export function buildSpecDetail(workspaceDir, projectConfig, ref) {
 
   const auditEntries = parseJsonLines(join(workspaceDir, ".sdd", ".cache", "edit-audit.jsonl"));
   const specKey = String(state.specId || "").toLowerCase();
-  const specEdits = auditEntries
-    .filter((entry) => String(entry.specId || "").toLowerCase() === specKey)
+  const allSpecEdits = auditEntries.filter(
+    (entry) => String(entry.specId || "").toLowerCase() === specKey,
+  );
+  const specEdits = allSpecEdits
     .slice(-30)
     .reverse()
     .map((entry) => ({
@@ -555,17 +654,76 @@ export function buildSpecDetail(workspaceDir, projectConfig, ref) {
       targetPath: entry.targetPath || "",
     }));
 
+  const expense = readJsonSafe(join(specDir, "expense-report.json"), null);
+  const byTask = new Map(
+    (Array.isArray(expense?.byTask) ? expense.byTask : [])
+      .filter((row) => row && row.taskId)
+      .map((row) => [String(row.taskId).toUpperCase(), row]),
+  );
+  const byChange = new Map(
+    (Array.isArray(expense?.byChange) ? expense.byChange : [])
+      .filter((row) => row && (row.changeId != null || row.changeNumber != null))
+      .map((row) => [changeKeyOf(row.changeNumber ?? row.changeId), row]),
+  );
+  const tasks = parseTasksFile(specDir);
+  tasks.items = (tasks.items || []).map((task) => {
+    const row = byTask.get(String(task.id || "").toUpperCase());
+    return {
+      ...task,
+      tokens: totalTokensOf(row),
+      costUsd: Number(row?.costUsd || 0),
+      tracked: Boolean(row),
+    };
+  });
+  const rawHistory = Array.isArray(state.changeHistory) ? state.changeHistory : [];
+  const changeHistory = rawHistory.map((change, index) => {
+    const number = change?.number ?? change?.changeNumber ?? index + 1;
+    const row = byChange.get(changeKeyOf(number));
+    const startMs = change?.openedAt ? Date.parse(change.openedAt) : Number.NaN;
+    const nextStartMs = rawHistory[index + 1]?.openedAt ? Date.parse(rawHistory[index + 1].openedAt) : Number.POSITIVE_INFINITY;
+    const files = new Set();
+    let edits = 0;
+    for (const entry of allSpecEdits) {
+      const ts = entry.timestamp ? Date.parse(entry.timestamp) : Number.NaN;
+      if (Number.isFinite(startMs) && (!Number.isFinite(ts) || ts < startMs)) {
+        continue;
+      }
+      if (Number.isFinite(nextStartMs) && Number.isFinite(ts) && ts >= nextStartMs) {
+        continue;
+      }
+      edits += 1;
+      if (entry.targetPath) {
+        files.add(String(entry.targetPath));
+      }
+    }
+    return {
+      ...change,
+      number,
+      tokens: totalTokensOf(row),
+      costUsd: Number(row?.costUsd || 0),
+      tracked: Boolean(row),
+      edits,
+      files: [...files],
+    };
+  });
+
   return {
     spec: summary,
     state,
     specHtml: renderMarkdown(readText("spec.md")),
     tasksHtml: renderMarkdown(readText("tasks.md")),
-    changesHtml: renderMarkdown(readText("changes.md")),
-    tasks: parseTasksFile(specDir),
+    changesHtml: renderMarkdown(
+      existsSync(join(specDir, "spec-changes.md"))
+        ? readText("spec-changes.md")
+        : existsSync(join(specDir, "changes.md"))
+          ? readText("changes.md")
+          : "",
+    ),
+    tasks,
     scenarios,
-    expense: readJsonSafe(join(specDir, "expense-report.json"), null),
+    expense,
     verification: readJsonSafe(join(specDir, "verification.json"), null),
-    changeHistory: Array.isArray(state.changeHistory) ? state.changeHistory : [],
+    changeHistory,
     editCount: specEdits.length,
     recentEdits: specEdits,
   };

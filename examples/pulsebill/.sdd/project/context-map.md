@@ -23,7 +23,7 @@
 | `BILL-ADM-001` | `ADM` (admin) | billing-ops-and-alerts | `BUILD` | 9 | 0 | — |
 | `BILL-CUS-001` | `CUS` (customer) | subscription-checkout | `DONE` | 15 | 0 | — |
 | `BILL-CUS-002` | `CUS` (customer) | team-seat-management | `SPEC` | 3 | 0 | — |
-| `BILL-WEB-001` | `WEB` (web) | pricing-and-plans | `DONE` | 13 | 0 | `changes.md` |
+| `BILL-WEB-001` | `WEB` (web) | pricing-and-plans | `DONE` | 13 | 0 | `spec-changes.md` |
 
 ## Database Schemas (`src/db/schemas`)
 

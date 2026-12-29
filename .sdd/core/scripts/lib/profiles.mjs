@@ -73,7 +73,7 @@ export const SPEC_TYPES = {
 
 export const VALID_SPEC_TYPES = Object.keys(SPEC_TYPES);
 
-/** Classification labels for tasks (`tasks.md`) and follow-up changes (`changes.md`). */
+/** Classification labels for tasks (`tasks.md`) and follow-up changes (`spec-changes.md`). */
 export const WORK_ITEM_TYPES = {
   feature: { label: "Feature" },
   task: { label: "Task" },

@@ -8,7 +8,7 @@ A self-contained, project-agnostic, IDE-independent **Spec-Driven Development (S
 - **Pluggable Discovery (16 Languages & Non-HTTP Surfaces)**: Detects monorepos/toolchains across 16 built-in languages (+ custom languages), scans Next.js, Express/Go/FastAPI/Django/Spring/ASP.NET/Axum/Actix/Rails/Laravel, GraphQL, gRPC, and custom regex scanners without false `app/` short-circuiting.
 - **Universal Verification & Glob Guards**: Multi-adapter test telemetry parsing (**Playwright JSON**, **Cucumber JSON**, **CTRF**, **JUnit XML**, **TAP**, **`go test -json`**), glob + `!` negation `protectedPaths`/`strictPaths` (plus optional shell-write guard), SHA-256 spec drift detection, Clarify Gate, and stack-aware CI generators (`github`, `gitlab`, `circleci`, `bitbucket`, `azure`).
 - **MCP Server v3, Multi-IDE Sync, Stateful Workflows & Plugins**: Ships a built-in stdio MCP server (16 `sdd_*` tools, `.feature` + spec resources, and 3 `prompts`), multi-IDE sync (`claude-code`, `cursor`, `codex`, `copilot`, `windsurf`), stateful declarative workflows (`--input`, `when`, parallel groups, `create`/`status`/`resume`), JSON Schemas (`schemas/*.schema.json`), and extensible plugins with lifecycle hooks (`onApprove`, `onPhaseChange`, `onVerify`, `onCiCheck`).
-- **Real-World Examples**: Explore **[examples/README.md](examples/README.md)** (`examples/pulsebill/`, specs `BILL-FND-001`–`005`, `BILL-ADM-001`, `BILL-CUS-001`–`002`, `BILL-WEB-001`) to see spec-ID grouping, foundations, every core template, and every lifecycle stage in action.
+- **Real-World Examples**: Explore **[examples/README.md](examples/README.md)** for two workspaces: `examples/pulsebill/` (SaaS billing portal) and `examples/invoicely/` (normal single-app monolith). For microservices, use one `.sdd/` workspace per service.
 
 ---
 
@@ -54,7 +54,7 @@ npx github:suhantudor/ssd-starter upgrade-core
     │   ├── rules/AGENTS.md             # Lifecycle & focus rules injected into agent context
     │   ├── agents/                     # sdd-architect, sdd-qa, sdd-reviewer
     │   ├── skills/                     # sdd-workflow, sdd-discover, gherkin-bdd, expense-reporting
-    │   ├── templates/                  # constitution.md, spec.md, tasks.md, changes.md + {environments,devops,database,backend,frontend}/
+    │   ├── templates/                  # constitution.md, spec.md, tasks.md, spec-changes.md + {environments,devops,database,backend,frontend}/
     │   └── scripts/                    # sdd.mjs, ci-check.mjs, pricing.json, lib/, hook shims
     │
     ├── project/                        # LAYER 2: Project-Owned Specs & Knowledge (never overwritten)

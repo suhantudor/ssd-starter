@@ -20,7 +20,7 @@ Every tool accepts an optional `dir` argument to target any repository path.
 - `sdd://context-map` — `.sdd/project/context-map.md`
 - `sdd://dashboard` — `.sdd/project/dashboard.md`
 - `sdd://commands` — `.sdd/core/COMMANDS.md`
-- `sdd://spec/<ID>/{spec.md,tasks.md,state.json,changes.md,verification.json,expense-report.md}`
+- `sdd://spec/<ID>/{spec.md,tasks.md,state.json,spec-changes.md,verification.json,expense-report.md}`
 - `sdd://spec/<ID>/scenarios/<file>.feature`
 
 ## Exposed Prompts (3)

@@ -1177,6 +1177,46 @@ export function renderExpenseMarkdown(report) {
     }
   }
 
+  if (Array.isArray(report.byChange) && report.byChange.length > 0) {
+    lines.push(
+      "",
+      "## Breakdown by Change",
+      "",
+      "| Change | Invocations | Tokens | Cost (USD) | Share |",
+      "| :--- | ---: | ---: | ---: | ---: |",
+    );
+    for (const changeRow of report.byChange) {
+      const share = totalSpend > 0 ? (Number(changeRow.costUsd || 0) / totalSpend) * 100 : 0;
+      const tokens =
+        Number(changeRow.inputTokens || 0) +
+        Number(changeRow.cacheReadTokens || 0) +
+        Number(changeRow.outputTokens || 0);
+      lines.push(
+        `| \`${changeRow.changeId || `CHANGE-${changeRow.changeNumber ?? "?"}`}\` | ${changeRow.invocations ?? 0} | ${tokens.toLocaleString("en-US")} | $${Number(changeRow.costUsd || 0).toFixed(4)} | ${share.toFixed(1)}% |`,
+      );
+    }
+  }
+
+  if (Array.isArray(report.byConversation) && report.byConversation.length > 0) {
+    lines.push(
+      "",
+      "## Breakdown by Conversation",
+      "",
+      "| Conversation ID | Invocations | Tokens | Cost (USD) | Share |",
+      "| :--- | ---: | ---: | ---: | ---: |",
+    );
+    for (const convRow of report.byConversation) {
+      const share = totalSpend > 0 ? (Number(convRow.costUsd || 0) / totalSpend) * 100 : 0;
+      const tokens =
+        Number(convRow.inputTokens || 0) +
+        Number(convRow.cacheReadTokens || 0) +
+        Number(convRow.outputTokens || 0);
+      lines.push(
+        `| \`${convRow.conversationId}\` | ${convRow.invocations ?? 0} | ${tokens.toLocaleString("en-US")} | $${Number(convRow.costUsd || 0).toFixed(4)} | ${share.toFixed(1)}% |`,
+      );
+    }
+  }
+
   if (subagents.length > 0) {
     lines.push(
       "",
@@ -2116,7 +2156,8 @@ export function buildContextMap(workspaceDir, projectConfig) {
       phase: String(state.phase || "SPEC"),
       scenarios: featureSummary.totalScenarios,
       ownedRoutes: routeOwners.get(id) || 0,
-      hasChangesLog: existsSync(join(specDir, "changes.md")),
+      hasChangesLog:
+        existsSync(join(specDir, "spec-changes.md")) || existsSync(join(specDir, "changes.md")),
       tasks: tasksSummary,
     };
   });
@@ -2213,7 +2254,7 @@ export function renderContextMapMarkdown(contextMap) {
             (s.ownedPaths.length > 4 ? ` (+${s.ownedPaths.length - 4})` : "")
           : "—";
       lines.push(
-        `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${ownedLabel} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
+        `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${ownedLabel} | ${s.hasChangesLog ? "`spec-changes.md`" : "—"} |`,
       );
     }
   }
@@ -2237,8 +2278,8 @@ export function renderContextMapMarkdown(contextMap) {
     const groupCell = s.groupCode ? `\`${s.groupCode}\` (${s.group})` : s.group || "—";
     lines.push(
       hasGroupedSpecs
-        ? `| \`${s.specId}\` | ${groupCell} | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`
-        : `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`changes.md`" : "—"} |`,
+        ? `| \`${s.specId}\` | ${groupCell} | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`spec-changes.md`" : "—"} |`
+        : `| \`${s.specId}\` | ${s.featureSlug} | \`${s.phase}\` | ${s.scenarios} | ${s.ownedRoutes} | ${s.hasChangesLog ? "`spec-changes.md`" : "—"} |`,
     );
   }
 

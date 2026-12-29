@@ -1,0 +1,5 @@
+spec_id,feature_slug,status,generated_at,budget_usd,spent_usd,utilization_pct,invocations,tool_calls,failed_tool_calls,input_tokens,cache_read_tokens,output_tokens,cache_hit_rate_pct,wall_clock_seconds,scenarios_total,passed_scenarios,failed_scenarios,cost_per_scenario_usd,cost_per_passing_scenario_usd,rework_cost_usd,subagent_cost_usd,scope_type
+INV-FND-001,environments,DONE,2026-12-20T10:00:00.000Z,8.00,2.40,30.00,12,30,0,180000,600000,40000,77.00,600,3,3,0,0.80,0.80,0.00,0.00,spec
+INV-FND-002,backend-shell,DONE,2026-12-20T10:00:00.000Z,10.00,3.10,31.00,15,38,0,210000,720000,48000,77.00,700,3,3,0,1.03,1.03,0.00,0.00,spec
+INV-CUS-001,customer-invoices,DONE,2026-12-20T10:00:00.000Z,25.00,14.20,56.80,42,120,3,620000,2100000,140000,77.20,1800,4,4,0,3.55,3.55,0.20,0.00,spec
+INV-ADM-001,admin-users,BUILD,2026-12-20T10:00:00.000Z,18.00,6.30,35.00,20,55,1,300000,1000000,70000,76.90,900,2,0,0,,,,0.10,0.00,spec

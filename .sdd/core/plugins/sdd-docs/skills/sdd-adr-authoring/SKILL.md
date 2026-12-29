@@ -29,4 +29,4 @@ What choice did we make and why?
 Trade-offs, operational impact, and follow-up tasks.
 ```
 
-Link the ADR from the spec's `spec.md` (or `changes.md` for follow-up decisions) and refresh `sdd context`.
+Link the ADR from the spec's `spec.md` (or `spec-changes.md` for follow-up decisions) and refresh `sdd context`.

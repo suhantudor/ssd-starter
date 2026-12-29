@@ -253,7 +253,7 @@ function testAiFactoryEnhancements() {
     runCli("sdd.mjs", ["approve", "--dir", dir], dir, coreRoot);
     runCli("sdd.mjs", ["phase", "DONE", "--skip-verification", "--dir", dir], dir, coreRoot);
 
-    // 4. sdd change reopens DONE spec cleanly by ID and writes changes.md
+    // 4. sdd change reopens DONE spec cleanly by ID and writes spec-changes.md
     runCli(
       "sdd.mjs",
       ["change", "AF-001", "--title", "Support refunds", "--reason", "Customer self-service", "--dir", dir],
@@ -265,8 +265,8 @@ function testAiFactoryEnhancements() {
     expectEqual(stateAfterChange.phase, "SPEC", "sdd change sets phase to SPEC");
     expectEqual(stateAfterChange.approved, false, "sdd change clears approved flag");
     expectEqual(stateAfterChange.changeHistory.length, 1, "sdd change records changeHistory");
-    const changesMd = readFileSync(join(specDir, "changes.md"), "utf8");
-    expectMatch(changesMd, /Support refunds/, "changes.md records change title");
+    const changesMd = readFileSync(join(specDir, "spec-changes.md"), "utf8");
+    expectMatch(changesMd, /Support refunds/, "spec-changes.md records change title");
 
     // 5. guard.strictPaths denies sensitive path even in advisory mode when story is focused
     runCli("sdd.mjs", ["focus", "AF-001", "--conversation", "conv-factory-1", "--dir", dir], dir, coreRoot);
@@ -720,7 +720,7 @@ function testFoundationSpecs() {
 
     // 8. sdd change works on foundation spec
     runCli("sdd.mjs", ["change", "FND-002", "--type", "chore", "--title", "Add Terraform module", "--dir", dir], dir, coreRoot);
-    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "FND-002-devops", "changes.md")), true, "sdd change creates changes.md on foundation spec");
+    expectEqual(existsSync(join(dir, ".sdd", "project", "specs", "FND-002-devops", "spec-changes.md")), true, "sdd change creates spec-changes.md on foundation spec");
 
     // 9. init --foundations subset and invalid rejection
     runCli("init.mjs", ["--dir", subDir, "--prefix", "SUB", "--foundations", "environments,devops"]);
@@ -2151,13 +2151,13 @@ function testV3DeepAuditRegressions() {
       runCli("sdd.mjs", ["new", "SRC-001", "invoices", "--domain", "billing", "--dir", dir], dir, coreRoot);
       const specDir = join(dir, ".sdd", "project", "specs", "SRC-001-invoices");
       writeFileSync(join(specDir, "scenarios", "api.feature"), `@web @api @spec:SRC-001\nFeature: Invoices\n  @happy-path\n  Scenario: UniqueTokenFeatureX\n    When I request "/api/invoices"\n    Then status is 200\n`);
-      writeFileSync(join(specDir, "changes.md"), "# Changes\n## Change #1\nUniqueTokenChangeY\n");
+      writeFileSync(join(specDir, "spec-changes.md"), "# Changes\n## Change #1\nUniqueTokenChangeY\n");
       runCli("sdd.mjs", ["budget", "record", "--spec", "SRC-001", "--model", "claude-sonnet", "--cost", "1.5", "--dir", dir], dir, coreRoot);
 
       const featHit = JSON.parse(runCli("sdd.mjs", ["search", "UniqueTokenFeatureX", "--json", "--dir", dir], dir, coreRoot));
       expectEqual(featHit.hits.length, 1, "search finds token in scenarios/*.feature");
       const chgHit = JSON.parse(runCli("sdd.mjs", ["search", "UniqueTokenChangeY", "--json", "--dir", dir], dir, coreRoot));
-      expectEqual(chgHit.hits.length, 1, "search finds token in changes.md");
+      expectEqual(chgHit.hits.length, 1, "search finds token in spec-changes.md");
 
       const explainProj = runCli("sdd.mjs", ["explain", "--dir", dir], dir, coreRoot);
       expectMatch(explainProj, /€1\.5000/, "explain project formats EUR");

@@ -28,7 +28,7 @@ It demonstrates:
 | [`BILL-ADM-001`](pulsebill/.sdd/project/specs/BILL-ADM-001-billing-ops-and-alerts/) (`billing-ops-and-alerts`) | `ADM` | `BUILD` (`active: true`) | Yes | 2/5 (`T3` active) | 9 def | `unverified` | Active mid-implementation admin ops spec with outbound Resend/Slack integrations (`integrations.feature`), dry-run-capable CLI reconciliation (`cli.feature`), and **in-progress task-level spend attribution** (`byTask[]`). |
 | [`BILL-CUS-001`](pulsebill/.sdd/project/specs/BILL-CUS-001-subscription-checkout/) (`subscription-checkout`) | `CUS` | `DONE` | Yes | 6/6 | 15/15 | `verified` | High-security customer billing spec covering `flows.feature`, RBAC & tenant isolation (`security.feature`), HMAC-signed idempotent Stripe webhooks (`webhooks.feature`), plus **rework & efficiency hints** in `expense-report.json`. |
 | [`BILL-CUS-002`](pulsebill/.sdd/project/specs/BILL-CUS-002-team-seat-management/) (`team-seat-management`) | `CUS` | `SPEC` | No | 0/4 | 3 def | `unverified` | Unapproved draft customer spec with two unresolved **`[NEEDS CLARIFICATION: ...]`** markers in Section 7 that block `sdd approve` via the Clarify Gate. |
-| [`BILL-WEB-001`](pulsebill/.sdd/project/specs/BILL-WEB-001-pricing-and-plans/) (`pricing-and-plans`) | `WEB` | `DONE` | Yes | 5/5 | 13/13 | `verified` | Full marketing + catalog web spec with `Scenario Outline`, `a11y.feature`, `seo.feature`, and **post-`DONE` `changes.md` / `changeHistory`** (Change #1: Annual billing & EUR pricing). |
+| [`BILL-WEB-001`](pulsebill/.sdd/project/specs/BILL-WEB-001-pricing-and-plans/) (`pricing-and-plans`) | `WEB` | `DONE` | Yes | 5/5 | 13/13 | `verified` | Full marketing + catalog web spec with `Scenario Outline`, `a11y.feature`, `seo.feature`, and **post-`DONE` `spec-changes.md` / `changeHistory`** (Change #1: Annual billing & EUR pricing). |
 
 ---
 
@@ -42,7 +42,7 @@ It demonstrates:
 | `database/*` | [`BILL-FND-003`](pulsebill/.sdd/project/specs/BILL-FND-003-database/) | Connection pooling, migrations, tenant isolation baseline |
 | `backend/*` | [`BILL-FND-004`](pulsebill/.sdd/project/specs/BILL-FND-004-backend/), [`BILL-ADM-001`](pulsebill/.sdd/project/specs/BILL-ADM-001-billing-ops-and-alerts/), [`BILL-CUS-001`](pulsebill/.sdd/project/specs/BILL-CUS-001-subscription-checkout/) | Platform shell, REST APIs, webhooks, security, outbound integrations, CLI |
 | `frontend/*` | [`BILL-FND-005`](pulsebill/.sdd/project/specs/BILL-FND-005-frontend/), [`BILL-WEB-001`](pulsebill/.sdd/project/specs/BILL-WEB-001-pricing-and-plans/), [`BILL-CUS-001`](pulsebill/.sdd/project/specs/BILL-CUS-001-subscription-checkout/) | App shell, UI, flows, a11y, SEO, responsive, resilience, performance |
-| `changes.md` | [`BILL-WEB-001/changes.md`](pulsebill/.sdd/project/specs/BILL-WEB-001-pricing-and-plans/changes.md) | Post-`DONE` scope delta (`Change #1`) with previous `approvedHash` |
+| `spec-changes.md` | [`BILL-WEB-001/spec-changes.md`](pulsebill/.sdd/project/specs/BILL-WEB-001-pricing-and-plans/spec-changes.md) | Post-`DONE` scope delta (`Change #1`) with previous `approvedHash` |
 
 ---
 
@@ -79,3 +79,24 @@ node .sdd/core/scripts/sdd.mjs pr-summary --spec BILL-CUS-001 --dir examples/pul
 ```
 
 > **Tip**: Avoid running `sdd approve` on approved specs or modifying their `.feature` files unless you intend to update their recorded `approvedHash` / `verification.json` snapshot.
+
+---
+
+## More Examples
+
+### Normal app (monolith): [`invoicely/`](invoicely/)
+
+A single Next.js app, one deployment unit, one `.sdd/` workspace. Shows the default path for a standard app.
+
+- **Groups**: `Foundations (FND)`, `Admin (ADM)`, `Customer (CUS)`, `Web (WEB)`.
+- **Specs**: `INV-FND-001` environments, `INV-FND-002` backend shell, `INV-ADM-001` admin users (BUILD), `INV-CUS-001` customer invoices (DONE with `spec-changes.md` and per-change cost), `INV-WEB-001` public pricing (SPEC draft with a Clarify Gate marker).
+- **Try it**: `node .sdd/core/scripts/sdd.mjs tree --budget --tasks --dir examples/invoicely`
+
+### Microservices
+
+Use `sdd-kit` **per service**. Run `sdd init` in each service and keep one `.sdd/` workspace inside that service.
+
+- Each service owns its specs, tasks, scenarios, budget, and dashboard.
+- Cross-service calls stay in the specs of the services that make and own them. No shared service map is needed.
+- Keep the constitution and spec style consistent by copying `.sdd/project/constitution.md` between services.
+- For a monorepo that holds many services, `workspaces` in `config.json` is still available (see [docs/configuration.md](../docs/configuration.md)).
