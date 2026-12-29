@@ -18,6 +18,7 @@
     "test": "node .sdd/core/installer/verify-hooks.mjs",
     "sdd": "node .sdd/core/scripts/sdd.mjs",
     "sdd:dashboard": "node .sdd/core/scripts/sdd.mjs dashboard",
+    "sdd:ui": "node .sdd/core/scripts/sdd.mjs ui",
     "sdd:coverage": "node .sdd/core/scripts/sdd.mjs coverage",
     "sdd:budget": "node .sdd/core/scripts/sdd.mjs budget",
     "sdd:explain": "node .sdd/core/scripts/sdd.mjs explain",

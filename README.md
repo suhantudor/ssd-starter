@@ -128,7 +128,7 @@ node .sdd/core/scripts/sdd.mjs commands --json
 | **Brownfield Discovery** | `sdd discover --scan \| --scaffold \| --enrich \| --diff` |
 | **Specs & Tasks** | `sdd new [<ID>] <slug>`, `sdd task list \| add \| start \| done` |
 | **Lifecycle & Verification** | `sdd change`, `sdd approve`, `sdd phase`, `sdd status`, `sdd audit`, `sdd verify`, `sdd pr-summary` |
-| **Understanding & Reports** | `sdd explain [ID \| /route \| file]`, `sdd tree [--budget] [--tasks]`, `sdd search`, `sdd coverage`, `sdd dashboard`, `sdd context` |
+| **Understanding & Reports** | `sdd explain [ID \| /route \| file]`, `sdd tree [--budget] [--tasks]`, `sdd search`, `sdd coverage`, `sdd dashboard`, `sdd ui`, `sdd context` |
 | **Budgets** | `sdd budget [show]`, `sdd budget set`, `sdd budget report`, `sdd budget bypass`, `sdd budget reset-adhoc` |
 | **Extensions & Orchestration** | `sdd plugin list \| create \| enable \| disable \| sync`, `sdd workflow list \| show \| run` |
 | **Help & CI** | `sdd help [command]`, `sdd commands [--json]`, `node .sdd/core/scripts/ci-check.mjs` |

@@ -27,6 +27,7 @@ import {
 } from "./lib/grouping.mjs";
 import { syncIdeTargets } from "./lib/ide-sync.mjs";
 import { discoverPlugins, runPluginCli, runPluginLifecycleHooks } from "./lib/plugins-cli.mjs";
+import { startUiServer } from "./lib/ui.mjs";
 import {
   isScenariosRequired,
   normalizeWorkItemType,
@@ -1484,6 +1485,9 @@ async function main() {
       break;
     case "dashboard":
       cmdDashboard(workspaceDir, config, flags);
+      break;
+    case "ui":
+      startUiServer(workspaceDir, config, flags);
       break;
     case "context":
       cmdContext(workspaceDir, config, flags);

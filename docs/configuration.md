@@ -110,6 +110,22 @@ Validated against `.sdd/core/schemas/config.schema.json` by `sdd doctor`:
 
 Optional `routePrefixes` and `paths` properties can be added inside a group object for unusual layouts, but are never required or hardcoded.
 
+### Dashboard (`dashboard` & `lifecycleStatus`)
+
+Optional fields used and written by the `sdd ui` dashboard. They are safe to edit by hand.
+
+- **`projectName`**: shown as the dashboard title. The settings dialog in `sdd ui` updates it.
+- **`lifecycleStatus`**: project lifecycle status shown on the Overview header. One of `planning`, `in-development`, `in-testing`, `released`, `maintenance`, `archived`. Default: `in-development`.
+- **`dashboard.logo`**: dashboard logo. Accepts an emoji or short text, an image path inside the project (PNG, JPG, SVG, WebP, GIF, ICO, up to 2 MB, served from `/api/logo`), or an `http(s)`/`data:` image URL. Leave it out to use the default mark.
+
+```json
+"projectName": "my-app",
+"lifecycleStatus": "in-development",
+"dashboard": { "logo": "public/logo.svg" }
+```
+
+Spec-level development status is stored in each spec's `state.json` as `devStatus` (`not-started`, `in-progress`, `in-review`, `blocked`, `done`). The `sdd ui` spec page writes this field when you change the status.
+
 ### Monorepo `workspaces`
 
 Define per-package overrides under `workspaces`:

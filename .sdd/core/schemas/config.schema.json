@@ -8,6 +8,16 @@
     "schemaVersion": { "type": "integer", "minimum": 1 },
     "enabled": { "type": "boolean" },
     "projectName": { "type": "string" },
+    "lifecycleStatus": {
+      "type": "string",
+      "enum": ["planning", "in-development", "in-testing", "released", "maintenance", "archived"]
+    },
+    "dashboard": {
+      "type": "object",
+      "properties": {
+        "logo": { "type": "string" }
+      }
+    },
     "idPrefix": { "type": "string" },
     "profile": { "type": "string", "enum": ["lite", "standard", "strict"] },
     "languages": { "type": "array", "items": { "type": "string" } },

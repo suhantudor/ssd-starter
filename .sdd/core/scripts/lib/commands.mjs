@@ -208,6 +208,16 @@ export const COMMAND_GROUPS = [
         examples: ["node .sdd/core/scripts/sdd.mjs dashboard"],
       },
       {
+        name: "ui",
+        runner: "sdd ui",
+        usage: "sdd ui [--port <n>] [--host <address>]",
+        summary: "Start a local web dashboard (default http://127.0.0.1:4400) with specs, spec pages, daily spend, changes per day, budgets, dashboard name/logo settings, project lifecycle status, and spec development status.",
+        examples: [
+          "node .sdd/core/scripts/sdd.mjs ui",
+          "node .sdd/core/scripts/sdd.mjs ui --port 4400",
+        ],
+      },
+      {
         name: "context",
         runner: "sdd context",
         usage: "sdd context [--out <path> | --stdout]",

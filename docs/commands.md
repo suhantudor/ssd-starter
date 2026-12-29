@@ -142,6 +142,7 @@ node .sdd/core/scripts/sdd.mjs pr-summary
 | `search` | `sdd search <query> [--json]` | Search specs, `spec.md`, and `tasks.md` for a keyword, ID, or route. |
 | `coverage` | `sdd coverage [--fail-under <pct>] [--include-spec-md] [--include-dev] [--json]` | Check discovered API/UI route coverage across `scenarios/*.feature`. |
 | `dashboard` | `sdd dashboard [--out <path> \| --stdout]` | Generate `.sdd/project/dashboard.md` with specs, route coverage, ad-hoc spend, and efficiency insights. |
+| `ui` | `sdd ui [--port <n>] [--host <address>]` | Start a local web dashboard (default `http://127.0.0.1:4400`) with specs, spec pages, daily spend, changes per day, budgets, dashboard name/logo settings, project lifecycle status (stored in `config.json` as `lifecycleStatus`), and spec development status (stored in each spec `state.json` as `devStatus`). |
 | `context` | `sdd context [--out <path> \| --stdout]` | Generate `.sdd/project/context-map.md` mapping specs, routes, schemas, services, and repositories. |
 
 **Examples**:
@@ -155,6 +156,22 @@ node .sdd/core/scripts/sdd.mjs search checkout
 node .sdd/core/scripts/sdd.mjs coverage --fail-under 90
 node .sdd/core/scripts/sdd.mjs dashboard
 node .sdd/core/scripts/sdd.mjs context
+```
+
+### `sdd ui` dashboard
+
+`sdd ui [--port <n>] [--host <address>] [--dir <path>]` starts a live local server (default `http://127.0.0.1:4400`). The UI uses zero runtime dependencies and a docs-style layout: a cream background, a white content card, a sidebar with the dashboard logo/name, group selector, spec search (`Cmd/Ctrl+K`), and collapsible groups, plus an "On this page" column on wide screens (1680px and more).
+
+- **Overview**: KPI cards (budget spend, today/week/month spend, specs, ad-hoc spend), group cards, a GitHub-style "Changes per day" calendar with a selected-day detail panel, the daily spend chart, "Where the money went", the specs table, and recent changes. Click a group card or pick a group to filter. Group labels use one pattern: `Foundations (FND)`, `Admin (ADM)`, `Customer (CUS)`, `Web (WEB)`.
+- **Spec page**: development status selector, SDD phase badge, KPI cards, and tabs for Specification, Tasks, Scenarios, Changes, Spend, and Verification. The SDD phase filter and Phase column are not shown on the overview; the phase badge stays on the spec detail page.
+- **Project lifecycle**: edit it from the Overview header. Values: `planning`, `in-development` (Development), `in-testing` (Testing), `released`, `maintenance`, `archived`. Stored in `.sdd/project/config.json` as `lifecycleStatus`.
+- **Spec development status**: edit it from the sidebar spec badges or the spec page. Values: `not-started`, `in-progress`, `in-review`, `blocked`, `done`. Stored in each spec's `state.json` as `devStatus`.
+- **Dashboard settings**: the gear button opens a dialog for the dashboard name (saved as `projectName` in `config.json`) and logo (`config.json` `dashboard.logo`). The logo can be an emoji or short text, an image path inside the project (PNG, JPG, SVG, WebP, up to 2 MB, served from `/api/logo`), or an image URL.
+- **HTTP API**: `POST /api/status` (`{ "projectLifecycle": "..." }` or `{ "specId": "...", "status": "..." }`), `POST /api/config` (`{ "name": "...", "logo": "..." }`), `GET /api/overview`, `GET /api/spec/<ref>`, and `GET /api/logo`.
+
+```bash
+node .sdd/core/scripts/sdd.mjs ui
+node .sdd/core/scripts/sdd.mjs ui --port 4415 --dir /path/to/project
 ```
 
 ---

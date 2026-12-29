@@ -64,7 +64,10 @@ Run `sdd help` or `sdd help <command>` directly in the terminal for live usage a
 | `search` | `sdd search <query> [--json]` | Search specs, `spec.md`, and `tasks.md`. |
 | `coverage` | `sdd coverage [--fail-under <pct>] [--include-spec-md] [--include-dev] [--json]` | Check API/UI route coverage across `scenarios/*.feature`. |
 | `dashboard` | `sdd dashboard [--out <path> \| --stdout]` | Generate `.sdd/project/dashboard.md`. |
+| `ui` | `sdd ui [--port <n>] [--host <address>]` | Start a local web dashboard (`http://127.0.0.1:4400`) with specs, spec pages, daily spend, changes per day, budgets, dashboard name/logo settings, project lifecycle status (stored in `config.json` as `lifecycleStatus`), and spec development status (stored in each spec `state.json` as `devStatus`). |
 | `context` | `sdd context [--out <path> \| --stdout]` | Generate `.sdd/project/context-map.md`. |
+
+**`sdd ui` notes**: the dashboard uses a docs-style layout with a sidebar (logo/name, group selector, search, collapsible groups) and an "On this page" column at 1680px+. Group labels use one pattern, e.g. `Web (WEB)`. The Overview has no Phase filter or Phase column; the SDD phase badge shows on the spec detail page. Edit project lifecycle from the Overview header (`config.json` `lifecycleStatus`) and spec development status from the sidebar or spec page (`state.json` `devStatus`). The gear button opens settings for the dashboard name (`config.json` `projectName`) and logo (`config.json` `dashboard.logo`: emoji/text, project image path, or URL).
 
 ## 6. Budgets & Spend Tracking
 
